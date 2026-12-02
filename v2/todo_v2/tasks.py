@@ -159,6 +159,20 @@ def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
                 f"UPDATE tasks SET {assignments}, updated_at = ? WHERE id = ?",
                 (*changes.values(), stamp, task_id),
             )
+            if "project_id" in changes:
+                project_id = changes["project_id"]
+                # Traverse even through children already assigned to the destination.
+                moved = conn.execute(
+                    "WITH RECURSIVE descendants(id, project_id) AS ("
+                    "SELECT id, project_id FROM tasks WHERE parent_id = ? UNION ALL "
+                    "SELECT t.id, t.project_id FROM tasks t JOIN descendants d ON t.parent_id = d.id) "
+                    "SELECT id, project_id FROM descendants WHERE project_id IS NOT ?",
+                    (task_id, project_id),
+                ).fetchall()
+                for child in moved:
+                    record(conn, child["id"], stamp, "project_id", child["project_id"], project_id)
+                    conn.execute("UPDATE tasks SET project_id = ?, updated_at = ? WHERE id = ?",
+                                 (project_id, stamp, child["id"]))
             return get(conn, task_id)
 
     @api.patch("/{task_id}", response_model=Task)

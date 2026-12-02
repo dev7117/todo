@@ -222,9 +222,9 @@ def test_subtask_inherits_project_at_creation_and_counts_in_progress(client):
     assert detail["progress"] == {"done": 0, "total": 1, "percent": 0}
     client.post(f'/api/tasks/{child["id"]}/complete')
     assert client.get(f'/api/projects/{p["id"]}').json()["progress"] == {"done": 1, "total": 1, "percent": 100}
-    # Inheritance is at creation only; later parent reassignment does not cascade.
+    # Clearing the parent's project also clears its completed child's project.
     client.patch(f'/api/tasks/{parent["id"]}', json={"project_id": None})
-    assert client.get(f'/api/projects/{p["id"]}').json()["tasks"][0]["id"] == child["id"]
+    assert client.get(f'/api/projects/{p["id"]}').json()["tasks"] == []
     unassigned = client.post("/api/tasks", json={"title": "Compare wood finishes", "parent_id": parent["id"]}).json()
     assert unassigned["project_id"] is None
     # Keep the create contract small: explicit assignment remains PATCH-only.
