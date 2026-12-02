@@ -109,7 +109,7 @@ export default function App() {
           </div>
         </div>
       </header>
-      <main tabIndex={-1} className="mx-auto w-full max-w-[1280px] px-4 pb-24 pt-8 sm:px-8 sm:pt-10" onClick={(event) => {
+      <main tabIndex={-1} className="mx-auto w-full max-w-[1280px] px-4 pb-24 pt-8 focus:outline-none sm:px-8 sm:pt-10" onClick={(event) => {
         const link = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[data-app-link]");
         if (link) navigate(event, link.getAttribute("href")!);
       }}>

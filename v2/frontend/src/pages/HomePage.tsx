@@ -101,7 +101,9 @@ export default function HomePage({ today = false, taskId, onFilter }: { today?: 
       ) : (
         <>
           {(open.length > 0 || !done.length) && <section aria-label="Active tasks" className="well">
-            {open.length ? <ul>{rows(open)}</ul> : (
+            {open.length ? <ul>{rows(open)}</ul> : status || project ? (
+              <p className="px-6 py-16 text-center font-medium">No tasks match these filters</p>
+            ) : (
               <div className="px-6 py-16 text-center">
                 <p className="font-medium">{taskId ? "Task not found" : today ? "Nothing on Today yet" : "No active tasks"}</p>
                 <p className="mt-1 text-sm text-muted">{taskId ? "Open Home to find your other tasks." : "Add something above when you’re ready."}</p>
