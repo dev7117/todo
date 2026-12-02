@@ -230,3 +230,74 @@ def test_failed_write_rolls_back_history(client, cfg):
         client.patch(path, json={"title": "Order seeds", "status": "waiting"})
     assert client.get("/api/tasks").json() == [task]
     assert client.get(path + "/history").json() == history
+
+
+def test_project_move_and_clear_recount_and_audit_the_whole_subtree(client):
+    source, destination = [
+        client.post("/api/projects", json={"title": title}).json()["id"]
+        for title in ("Workshop planning", "Workshop delivery")
+    ]
+
+    def add(title, parent=None):
+        response = client.post("/api/tasks", json={"title": title, "parent_id": parent})
+        assert response.status_code == 201
+        return response.json()["id"]
+
+    def assign(task_id, project_id):
+        response = client.patch(f"/api/tasks/{task_id}", json={"project_id": project_id})
+        assert response.status_code == 200
+        return response.json()["updated_at"]
+
+    def progress_counts():
+        projects = {p["id"]: p["progress"] for p in client.get("/api/projects").json()}
+        return [(projects[p]["done"], projects[p]["total"]) for p in (source, destination)]
+
+    def history(task_id):
+        return client.get(f"/api/tasks/{task_id}/history").json()
+
+    parent = add("Prepare the materials")
+    assign(parent, source)
+    child = add("Assemble the kits", parent)
+    grandchild = add("Print the handouts", child)
+    sibling = add("Pack the markers", parent)
+    client.post(f"/api/tasks/{grandchild}/complete").raise_for_status()
+    assign(add("Confirm the venue"), source)
+    delivered = add("Book the instructor")
+    assign(delivered, destination)
+    client.post(f"/api/tasks/{delivered}/complete").raise_for_status()
+    assert progress_counts() == [(1, 3), (1, 1)]
+
+    subtree = [parent, child, grandchild, sibling]
+    for old, new, counts in [
+        (source, destination, [(0, 1), (2, 3)]),
+        (destination, None, [(0, 1), (1, 1)]),
+    ]:
+        before = {task_id: history(task_id) for task_id in subtree}
+        stamp = assign(parent, new)
+        tasks = {t["id"]: t for t in client.get("/api/tasks").json()}
+        for task_id in subtree:
+            assert tasks[task_id]["project_id"] == new
+            assert tasks[task_id]["updated_at"] == stamp
+            after = history(task_id)
+            assert after[:-1] == before[task_id]
+            entry = after[-1]
+            assert (entry["field"], entry["old_value"], entry["new_value"], entry["timestamp"]) == (
+                "project_id", str(old), None if new is None else str(new), stamp,
+            )
+        assert progress_counts() == counts
+
+
+def test_project_move_traverses_an_already_assigned_child(client):
+    destination = client.post("/api/projects", json={"title": "Spring planting"}).json()["id"]
+    parent = client.post("/api/tasks", json={"title": "Prepare the garden"}).json()["id"]
+    child = client.post("/api/tasks", json={"title": "Sow the seeds", "parent_id": parent}).json()["id"]
+    child_path = f"/api/tasks/{child}"
+    assigned = client.patch(child_path, json={"project_id": destination}).json()
+    grandchild = client.post("/api/tasks", json={"title": "Label the trays", "parent_id": child}).json()["id"]
+    client.patch(f"/api/tasks/{grandchild}", json={"project_id": None}).raise_for_status()
+    before = client.get(child_path + "/history").json()
+    client.patch(f"/api/tasks/{parent}", json={"project_id": destination}).raise_for_status()
+    rows = {t["id"]: t for t in client.get("/api/tasks").json()}
+    assert rows[grandchild]["project_id"] == destination
+    assert rows[child] == assigned
+    assert client.get(child_path + "/history").json() == before
