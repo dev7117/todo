@@ -158,7 +158,10 @@ the same transaction; identical assignments change neither history nor timestamp
 New subtasks inherit their parent’s `project_id` inside the creation transaction;
 the initial history snapshot includes that assignment. Create requests do not
 accept explicit `project_id`; use PATCH to override or clear it afterward.
-Moving a parent later does not move its existing children. Completing a parent
+Moving or clearing a task's project also updates every descendant in the same
+transaction. Each task whose project changes gets its own history entry. A
+subtask's project picker moves its subtree independently of its parent and siblings.
+Completing a parent
 leaves children alone. Cancelled tasks have no completion timestamp and an unchecked, disabled
 checkbox; change their status using the status picker to resume them.
 

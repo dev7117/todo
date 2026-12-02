@@ -48,7 +48,13 @@ export default function HomePage({ today = false, taskId }: { today?: boolean; t
     }
   }
 
-  const update = (task: Task) => setTasks((current) => current.map((old) => old.id === task.id ? task : old));
+  const update = (task: Task) => {
+    if (tasks.find((old) => old.id === task.id)?.project_id !== task.project_id) {
+      void load(true);
+    } else {
+      setTasks((current) => current.map((old) => old.id === task.id ? task : old));
+    }
+  };
   const visible = tasks.filter((task) => taskId ? task.id === taskId : !today || task.is_today);
   const open = taskId ? visible : visible.filter((task) => !isFinished(task));
   const done = today || taskId ? [] : visible.filter(isFinished);
