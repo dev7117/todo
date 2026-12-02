@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import KeyboardLayer from "./components/KeyboardLayer";
 import AgentsPage, { useAgentWork } from "./pages/AgentsPage";
 import ProjectsPage from "./pages/ProjectsPage";
 import ProjectPage from "./pages/ProjectPage";
@@ -73,7 +74,7 @@ export default function App() {
     window.scrollTo(0, 0);
   }
   return (
-    <div className="frame">
+    <KeyboardLayer navigate={navigateTo}><div className="frame">
       <header className="sticky top-0 z-40 border-b border-edge bg-panel/80 backdrop-blur-xl backdrop-saturate-150">
         <div className="mx-auto flex min-h-14 flex-wrap py-2 max-w-[1280px] items-center gap-2 px-4 sm:gap-6 sm:px-8">
           <a href="/" onClick={(event) => navigate(event, "/")} className="inline-flex shrink-0 items-center gap-2.5 text-[0.9375rem] font-semibold tracking-[-0.015em]">
@@ -108,21 +109,21 @@ export default function App() {
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-[1280px] px-4 pb-24 pt-8 sm:px-8 sm:pt-10" onClick={(event) => {
+      <main tabIndex={-1} className="mx-auto w-full max-w-[1280px] px-4 pb-24 pt-8 sm:px-8 sm:pt-10" onClick={(event) => {
         const link = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[data-app-link]");
         if (link) navigate(event, link.getAttribute("href")!);
       }}>
         {pathname === "/search" ? <SearchPage key={path} query={new URLSearchParams(path.split("?")[1]).get("q") ?? ""} />
-          : pathname === "/today" ? <HomePage key="today" today />
+          : pathname === "/today" ? <HomePage key="today" today onFilter={navigateTo} />
           : task ? <HomePage key={pathname} taskId={Number(task[1])} />
           : pathname === "/agents" ? <AgentsPage work={work} />
           : idea ? <IdeaPage key={idea[1]} id={Number(idea[1])} />
           : /^\/ideas\/?$/.test(pathname) ? <IdeasPage onNavigate={navigateTo} />
           : project ? <ProjectPage key={project[1]} id={Number(project[1])} />
           : /^\/projects\/?$/.test(pathname) ? <ProjectsPage onNavigate={navigateTo} />
-          : <HomePage key="home" />}
+          : <HomePage key="home" onFilter={navigateTo} />}
         <BuildInfo />
       </main>
-    </div>
+    </div></KeyboardLayer>
   );
 }

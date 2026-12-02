@@ -1,11 +1,12 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { useTaskList } from "../lib/taskKeyboard";
 import FromV1 from "../components/FromV1";
 
 import { type Project, projectRequest } from "../lib/projects";
 import TaskRow from "../components/TaskRow";
-import { isFinished, request, type Task, taskTree } from "../lib/tasks";
+import { isFinished, request, statuses, type Task, taskTree } from "../lib/tasks";
 
-export default function HomePage({ today = false, taskId }: { today?: boolean; taskId?: number }) {
+export default function HomePage({ today = false, taskId, onFilter }: { today?: boolean; taskId?: number; onFilter?: (to: string) => void }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [title, setTitle] = useState("");
@@ -32,6 +33,16 @@ export default function HomePage({ today = false, taskId }: { today?: boolean; t
     return () => window.removeEventListener("focus", refresh);
   }, []);
 
+  useTaskList(projects, () => load(true));
+  const filters = new URLSearchParams(window.location.search);
+  const status = onFilter ? filters.get("status") : null;
+  const project = onFilter ? filters.get("project") : null;
+  function filter(key: string, value: string) {
+    if (value) filters.set(key, value);
+    else filters.delete(key);
+    onFilter?.(window.location.pathname + (filters.size ? "?" + filters : ""));
+  }
+
   async function add(event: FormEvent) {
     event.preventDefault();
     if (busy || !title.trim()) return;
@@ -49,7 +60,8 @@ export default function HomePage({ today = false, taskId }: { today?: boolean; t
   }
 
   const update = (task: Task) => setTasks((current) => current.map((old) => old.id === task.id ? task : old));
-  const visible = tasks.filter((task) => taskId ? task.id === taskId : !today || task.is_today);
+  const visible = tasks.filter((task) => taskId ? task.id === taskId : (!today || task.is_today)
+    && (!status || task.status === status) && (!project || String(task.project_id ?? "none") === project));
   const open = taskId ? visible : visible.filter((task) => !isFinished(task));
   const done = today || taskId ? [] : visible.filter(isFinished);
   const append = (task: Task) => setTasks((current) => [...current, task]);
@@ -68,6 +80,18 @@ export default function HomePage({ today = false, taskId }: { today?: boolean; t
           required value={title} disabled={busy || loading || !!loadError} onChange={(event) => setTitle(event.target.value)} />
         <button className="btn btn-primary" disabled={busy || loading || !!loadError || !title.trim()}>Add</button>
       </form>}
+      {onFilter && <div className="mb-4 flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2"><span className="eyebrow">Status</span>
+          <select aria-label="Filter by status" className="field field-sm" value={status ?? ""} onChange={(e) => filter("status", e.target.value)}>
+            <option value="">All statuses</option>
+            {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select></label>
+        <label className="flex items-center gap-2"><span className="eyebrow">Project</span>
+          <select aria-label="Filter by project" className="field field-sm" value={project ?? ""} onChange={(e) => filter("project", e.target.value)}>
+            <option value="">All projects</option><option value="none">No project</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+          </select></label>
+      </div>}
       {error && <p role="alert" className="mb-4 text-sm text-danger">{error}</p>}
       {loading ? <p role="status" className="text-muted">Loading tasks…</p> : loadError ? (
         <div role="alert" className="well p-4">
@@ -76,16 +100,16 @@ export default function HomePage({ today = false, taskId }: { today?: boolean; t
         </div>
       ) : (
         <>
-          <section aria-label="Active tasks" className="well">
+          {(open.length > 0 || !done.length) && <section aria-label="Active tasks" className="well">
             {open.length ? <ul>{rows(open)}</ul> : (
               <div className="px-6 py-16 text-center">
                 <p className="font-medium">{taskId ? "Task not found" : today ? "Nothing on Today yet" : "No active tasks"}</p>
                 <p className="mt-1 text-sm text-muted">{taskId ? "Open Home to find your other tasks." : "Add something above when you’re ready."}</p>
               </div>
             )}
-          </section>
+          </section>}
           {done.length > 0 && (
-            <details className="well mt-6">
+            <details key={status} open={status === "done" || status === "cancelled" || undefined} className="well mt-6">
               <summary className="cursor-pointer p-4 font-medium">Done and cancelled <span className="ml-1 text-muted">({done.length})</span></summary>
               <ul className="border-t border-edge">{rows(done)}</ul>
             </details>
