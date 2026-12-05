@@ -305,3 +305,29 @@ with today in America/Detroit independently of when the snapshot was fetched.
 Each topic's `truncated` flag means more than six stories were available in that
 topic. The separate, optional `topics_truncated` flag means additional topics
 were omitted after the first eight. An absent flag means false.
+
+## Production stack and cutover verification
+
+Paste `portainer-stack.yml` into the stack editor. Set `TODO_V2_IMAGE` to
+`ghcr.io/dev7117/todo:v2-sha-<published-short-sha>`. Supply the existing
+connector bearer through `API_TOKEN`. Set `TODO_V2_DATA_DIR` to a dedicated
+v2 parent directory. The init service creates the `data` child for v2.
+`TODO_V2_LEGACY_DIR` supplies the read-only mount at `/legacy`. For cutover
+step B2, point the importer’s `--from` argument at the prepared single-file
+snapshot under `/data` or `/legacy`. It refuses raw directories and snapshots
+with SQLite sidecars. The app listens on host port 7670. Because v1’s `todo` stack
+uses the same port, stop `todo` before starting this stack (the preview rehearsal
+runs on port 7680). Briefing and Agents use the optional environment settings
+documented above.
+
+From this directory, with the v2 development dependencies installed, set
+`TODO_V2_VERIFY_URL` to the service origin and provide `API_TOKEN` through the
+environment. Run `.venv/bin/python scripts/verify.py`. To check imported totals,
+set any of `TODO_V2_EXPECT_PROJECTS`, `TODO_V2_EXPECT_TASKS` and
+`TODO_V2_EXPECT_IDEAS` to their expected counts. To verify the deployed revision,
+set `TODO_V2_EXPECT_COMMIT` to a full SHA or a prefix of at least seven hex
+characters. Either SHA may abbreviate the other, case-insensitively. An unlabelled
+`dev` build passes the commit check only when this setting is unset. A zero exit requires healthy
+metadata, all three lists, anonymous MCP rejection, authenticated tool discovery
+and a JSON bar response. For streamable HTTP, the verifier initializes a session
+and lists tools. It never invokes a tool.
