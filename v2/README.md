@@ -306,14 +306,19 @@ Paste `portainer-stack.yml` into the stack editor. Set `TODO_V2_IMAGE` to
 connector bearer through `API_TOKEN`. Set `TODO_V2_DATA_DIR` to a dedicated
 v2 parent directory and `TODO_V2_LEGACY_DIR` to the separate, existing v1
 data directory. The init service creates the `data` child for v2. The app
-mounts v1 read-only and listens on host port 7670. Briefing and Agents use
-the optional environment settings documented above.
+mounts v1 read-only and listens on host port 7670. Because v1’s `todo` stack
+uses the same port, stop `todo` before starting this stack (the preview rehearsal
+runs on port 7680). Briefing and Agents use the optional environment settings
+documented above.
 
 From this directory, with the v2 development dependencies installed, set
 `TODO_V2_VERIFY_URL` to the service origin and provide `API_TOKEN` through the
 environment. Run `.venv/bin/python scripts/verify.py`. To check imported totals,
 set any of `TODO_V2_EXPECT_PROJECTS`, `TODO_V2_EXPECT_TASKS` and
-`TODO_V2_EXPECT_IDEAS` to their expected counts. A zero exit requires healthy
+`TODO_V2_EXPECT_IDEAS` to their expected counts. To verify the deployed revision,
+set `TODO_V2_EXPECT_COMMIT` to a full SHA or a prefix of at least seven hex
+characters. Either SHA may abbreviate the other, case-insensitively. An unlabelled
+`dev` build passes the commit check only when this setting is unset. A zero exit requires healthy
 metadata, all three lists, anonymous MCP rejection, authenticated tool discovery
 and a JSON bar response. For streamable HTTP, the verifier initializes a session
 and lists tools. It never invokes a tool.

@@ -7,6 +7,9 @@ import sys
 import httpx
 
 
+COMMIT_SHA = re.compile(r"[a-fA-F0-9]{7,64}")
+
+
 class CheckFailed(Exception):
     """Only verifier-authored messages may be displayed."""
 
@@ -22,8 +25,16 @@ def health(client):
     if not isinstance(data, dict) or data.get("ok") is not True:
         raise CheckFailed("health is not ok")
     commit, schema = data.get("commit"), data.get("schema_version")
-    if not isinstance(commit, str) or not re.fullmatch(r"dev|[a-fA-F0-9]{7,64}", commit):
+    if not isinstance(commit, str) or (commit != "dev" and not COMMIT_SHA.fullmatch(commit)):
         raise CheckFailed("missing or invalid commit")
+    expected = os.getenv("TODO_V2_EXPECT_COMMIT")
+    if expected is not None:
+        if not COMMIT_SHA.fullmatch(expected):
+            raise CheckFailed("TODO_V2_EXPECT_COMMIT requires 7 to 64 hexadecimal characters")
+        reported = commit.lower()
+        expected = expected.lower()
+        if commit == "dev" or not (reported.startswith(expected) or expected.startswith(reported)):
+            raise CheckFailed("reported commit does not match TODO_V2_EXPECT_COMMIT")
     if type(schema) is not int or schema < 0:
         raise CheckFailed("missing or invalid schema_version")
     return f"commit={commit} schema_version={schema}"

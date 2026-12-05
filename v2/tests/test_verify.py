@@ -15,7 +15,7 @@ PRIVATE = "ACCEPTANCE private row"
 def probe(monkeypatch, capsys):
     monkeypatch.setenv("TODO_V2_VERIFY_URL", ORIGIN)
     monkeypatch.setenv("API_TOKEN", TOKEN)
-    for label in ("PROJECTS", "TASKS", "IDEAS"):
+    for label in ("PROJECTS", "TASKS", "IDEAS", "COMMIT"):
         monkeypatch.delenv("TODO_V2_EXPECT_" + label, raising=False)
 
     def run(overrides=None):
@@ -89,6 +89,27 @@ def test_independent_failures(probe, key, reply, failed):
     code, out, calls = probe({key: reply})
     assert code == 1 and f"FAIL {failed} " in out
     assert out.count("PASS ") == 6 and len(calls) == 7
+
+
+@pytest.mark.parametrize(("reported", "expected", "passes"), [
+    ("dev", None, True),
+    ("abcdef01" * 5, "ABCDEF0", True),
+    ("ABCDEF01", "abcdef01" * 5, True),
+    ("abcdef01" * 5, "abcdef02" * 5, False),
+    ("abcdef01", "abcdef", False),
+    ("abcdef01", "abcdefg", False),
+    ("abcdef01", "", False),
+    ("abcdef01", "dev", False),
+    ("dev", "abcdef0", False),
+])
+def test_expected_commit(monkeypatch, probe, reported, expected, passes):
+    if expected is not None:
+        monkeypatch.setenv("TODO_V2_EXPECT_COMMIT", expected)
+    code, out, _ = probe({"/health": (200, {"ok": True, "commit": reported, "schema_version": 31})})
+    if passes:
+        assert code == 0 and f"PASS health commit={reported} " in out
+    else:
+        assert code == 1 and "FAIL health " in out
 
 
 def test_json_array_bar_and_direct_list(probe):
