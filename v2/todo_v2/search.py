@@ -58,17 +58,20 @@ WHERE blocks_fts MATCH ?
 """
 
 
-def find(db_path: Path, query: str, *, tasks_only: bool = False) -> Results:
+def find(db_path: Path, query: str, *, tasks_only: bool = False,
+         include_closed: bool = True, limit: int = RESULT_LIMIT) -> Results:
     if not query.strip():
-        return Results(hits=[])
+        return Results(hits=[], limit=limit)
     phrase = literal_query(query)
     statement, params = _TASK_HITS, (phrase,)
+    if not include_closed:
+        statement += " AND t.status NOT IN ('done', 'cancelled')"
     if not tasks_only:
         statement += " UNION ALL " + _OTHER_HITS
         params = (phrase, phrase, phrase)
     with closing(connect(db_path)) as conn:
-        rows = conn.execute(statement + " ORDER BY score, kind, id LIMIT ?", (*params, RESULT_LIMIT))
-        return Results(hits=[Hit(**dict(row)) for row in rows])
+        rows = conn.execute(statement + " ORDER BY score, kind, id LIMIT ?", (*params, limit))
+        return Results(hits=[Hit(**dict(row)) for row in rows], limit=limit)
 
 
 def router(db_path: Path) -> APIRouter:

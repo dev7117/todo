@@ -13,6 +13,7 @@ from .db import connect, now
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Status = Literal["inbox", "todo", "in_progress", "waiting", "done", "cancelled"]
 Parent = Annotated[int, Field(strict=True, gt=0)]
+TASK_COLUMNS = "id, title, notes, status, parent_id, project_id, created_at, updated_at, completed_at, today_on"
 
 
 class CreateTask(BaseModel):
@@ -65,7 +66,7 @@ class History(BaseModel):
 
 
 def get_task(conn, task_id: int, day: str) -> dict:
-    row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    row = conn.execute(f"SELECT {TASK_COLUMNS} FROM tasks WHERE id = ?", (task_id,)).fetchone()
     if row is None:
         raise HTTPException(404, "Task not found")
     return {**dict(row), "is_today": row["today_on"] == day}
@@ -78,10 +79,24 @@ def record(conn, task_id, stamp, field, old, new):
     )
 
 
-def read_tasks(db_path: Path, day: str) -> list[dict]:
+def read_tasks(db_path: Path, day: str, *, status: list[Status] | None = None, today: bool | None = None,
+               project_id: int | None = None, include_closed: bool = True, limit: int = -1) -> list[dict]:
+    clauses, params = [], []
+    if status is not None:
+        clauses.append("status IN (" + ",".join("?" for _ in status) + ")")
+        params.extend(status)
+    elif not include_closed:
+        clauses.append("status NOT IN ('done', 'cancelled')")
+    if today is not None:
+        clauses.append("today_on IS ?" if today else "today_on IS NOT ?")
+        params.append(day)
+    if project_id is not None:
+        clauses.append("project_id = ?")
+        params.append(project_id)
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
     with closing(connect(db_path)) as conn:
         return [{**dict(row), "is_today": row["today_on"] == day} for row in conn.execute(
-            "SELECT * FROM tasks ORDER BY status IN ('done', 'cancelled'), id"
+            f"SELECT {TASK_COLUMNS} FROM tasks" + where + " ORDER BY status IN ('done', 'cancelled'), id LIMIT ?", (*params, limit)
         )]
 
 
@@ -131,7 +146,7 @@ def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
         # A read only: never clear yesterday's stored date or write audit history.
         with closing(connect(db_path)) as conn:
             return [{**dict(row), "is_today": True} for row in conn.execute(
-                "SELECT * FROM tasks WHERE today_on = ? AND status NOT IN ('done', 'cancelled') ORDER BY id",
+                f"SELECT {TASK_COLUMNS} FROM tasks WHERE today_on = ? AND status NOT IN ('done', 'cancelled') ORDER BY id",
                 (local_date(),),
             )]
 

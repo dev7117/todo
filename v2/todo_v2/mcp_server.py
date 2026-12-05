@@ -1,14 +1,16 @@
 """Bearer-authenticated agent tools over stateless streamable HTTP."""
 import hmac
+import re
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from pydantic import Field
+from pydantic import BaseModel, Field
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
@@ -18,6 +20,39 @@ from .db import connect
 
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
+
+
+class BlockInput(BaseModel):
+    title: str = ""
+    body: str = ""
+
+    def note_body(self) -> str:
+        title = self.title.strip()
+        if not title:
+            return self.body
+        heading = f"## {title}"
+        return f"{heading}\n{self.body}" if self.body else heading
+
+
+def project_id(db_path: Path, ref: str | None) -> int | None:
+    if ref is None or ref == "":
+        return None
+    ref = ref.strip()
+    with closing(connect(db_path)) as conn:
+        if ref.isdecimal():
+            matches = conn.execute("SELECT id FROM projects WHERE id = ?", (ref,)).fetchall()
+        else:
+            # v1 treats spaces, hyphens and underscores alike in project names.
+            def name_key(title: str) -> str:
+                return re.sub(r"[-_\s]+", " ", title).strip().casefold()
+
+            key = name_key(ref)
+            matches = [row for row in conn.execute("SELECT id, title FROM projects") if name_key(row["title"]) == key]
+    if not matches:
+        raise ToolError("Unknown project. Use list_projects to find its title or id.")
+    if len(matches) > 1:
+        raise ToolError("Ambiguous project title. Pass the project id.")
+    return matches[0]["id"]
 
 
 class McpEndpoint:
@@ -41,14 +76,23 @@ def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork
     ))
 
     @server.tool(annotations=READ)
-    def list_projects() -> list[dict[str, Any]]:
-        """List projects with their current progress."""
-        return projects.read_projects(db_path)
+    def list_projects(include_archived: bool = False) -> list[dict[str, Any]]:
+        """List projects with their progress. Set include_archived to see archived projects."""
+        return projects.read_projects(db_path, include_archived=include_archived)
 
     @server.tool(annotations=READ)
-    def list_tasks(area: str | None = None) -> list[dict[str, Any]]:
-        """List tasks, open first. The legacy area argument is ignored."""
-        return tasks.read_tasks(db_path, local_date())
+    def list_tasks(area: str | None = None, project: str | None = None, customer: str | None = None,
+                   assignee: str | None = None, status: list[tasks.Status] | None = None,
+                   today: bool | None = None, include_closed: bool = False,
+                   limit: Annotated[int, Field(ge=1, le=500)] = 100) -> list[dict[str, Any]]:
+        """List open tasks by default. Filter by status, Today membership or project title/id.
+
+        Explicit statuses take precedence over include_closed. Legacy area and customer are ignored.
+        """
+        if assignee is not None:
+            raise ToolError("The assignee filter is unsupported in v2.")
+        return tasks.read_tasks(db_path, local_date(), status=status, today=today, project_id=project_id(db_path, project),
+                                include_closed=include_closed, limit=limit)
 
     @server.tool(annotations=READ)
     def get_task(task_id: int) -> dict[str, Any]:
@@ -57,14 +101,20 @@ def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork
             return tasks.get_task(conn, task_id, local_date())
 
     @server.tool(annotations=READ)
-    def search_tasks(query: Annotated[str, Field(max_length=500)]) -> list[search.Hit]:
-        """Find task titles and notes matching a literal phrase, best matches first."""
-        return search.find(db_path, query, tasks_only=True).hits
+    def search_tasks(query: Annotated[str, Field(max_length=500)], include_closed: bool = False,
+                     area: str | None = None, limit: Annotated[int, Field(ge=1, le=50)] = 10) -> list[search.Hit]:
+        """Find open tasks matching a literal phrase in their titles or notes. Legacy area is ignored."""
+        return search.find(db_path, query, tasks_only=True, include_closed=include_closed, limit=limit).hits
 
     @server.tool(annotations=READ)
-    def list_ideas(status: ideas.Status | None = None, project_id: int | None = None) -> list[dict[str, Any]]:
-        """List ideas, optionally filtered by status or project."""
-        return ideas.read_ideas(db_path, status, project_id)
+    def list_ideas(customer: str | None = None, project: str | None = None, query: str | None = None,
+                   status: ideas.StatusFilter | None = "open", area: str | None = None,
+                   limit: Annotated[int, Field(ge=1, le=500)] = 50) -> list[dict[str, Any]]:
+        """List open ideas. Use null status for all, a project title/id, or words across title, summary and blocks.
+
+        Legacy area and customer are ignored.
+        """
+        return ideas.read_ideas(db_path, status, project_id(db_path, project), query=query, limit=limit)
 
     @server.tool(annotations=READ)
     def get_idea(idea_id: int) -> dict[str, Any]:
@@ -89,9 +139,15 @@ def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork
         return {**groups, "counts": {name: len(items) for name, items in groups.items()}}
 
     @server.tool(annotations=WRITE)
-    def capture_idea(title: tasks.Title, summary: str = "") -> dict[str, Any]:
-        """Capture a seed idea with an optional summary."""
-        return ideas.insert_idea(db_path, ideas.CreateIdea(title=title, summary=summary))
+    def capture_idea(title: tasks.Title, summary: str = "", blocks: list[BlockInput] = Field(default_factory=list),
+                     customer: str | None = None, project: str | None = None,
+                     area: str | None = None, source: str = "mcp") -> dict[str, Any]:
+        """Capture a seed idea with ordered notes and an optional project title/id.
+
+        Legacy area, customer and source are accepted and are not stored.
+        """
+        body = ideas.CreateIdea(title=title, summary=summary, project_id=project_id(db_path, project))
+        return ideas.insert_idea(db_path, body, note_bodies=[block.note_body() for block in blocks])
 
     @server.tool(annotations=WRITE)
     def create_task(title: tasks.Title, notes: str = "") -> dict[str, Any]:

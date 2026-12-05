@@ -11,6 +11,7 @@ from .db import connect, now
 from .tasks import Parent, Title
 
 Status = Literal["seed", "exploring", "parked", "promoted", "dropped"]
+StatusFilter = Status | Literal["open"]
 
 
 class CreateIdea(BaseModel):
@@ -61,20 +62,27 @@ def validate_project(conn, project_id):
         raise HTTPException(422, "Project not found")
 
 
-def read_ideas(db_path: Path, status: Status | None = None, project_id: int | None = None):
+def read_ideas(db_path: Path, status: StatusFilter | None = None, project_id: int | None = None, *,
+               query: str | None = None, limit: int = -1):
     with closing(connect(db_path)) as conn:
         clauses, params = [], []
-        if status is not None:
+        if status == "open":
+            clauses.append("status NOT IN ('promoted', 'dropped')")
+        elif status is not None:
             clauses.append("status = ?")
             params.append(status)
         if project_id is not None:
             clauses.append("project_id = ?")
             params.append(project_id)
+        for word in (query or "").split():
+            clauses.append("(instr(lower(title), lower(?)) OR instr(lower(summary), lower(?)) OR EXISTS "
+                           "(SELECT 1 FROM blocks WHERE idea_id = ideas.id AND instr(lower(body), lower(?))))")
+            params.extend((word, word, word))
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
-        return [dict(row) for row in conn.execute("SELECT * FROM ideas" + where + " ORDER BY id", params)]
+        return [dict(row) for row in conn.execute("SELECT * FROM ideas" + where + " ORDER BY id LIMIT ?", (*params, limit))]
 
 
-def insert_idea(db_path: Path, body: CreateIdea):
+def insert_idea(db_path: Path, body: CreateIdea, *, note_bodies: list[str] | None = None):
     with closing(connect(db_path)) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         validate_project(conn, body.project_id)
@@ -83,7 +91,15 @@ def insert_idea(db_path: Path, body: CreateIdea):
             "INSERT INTO ideas (title, summary, status, project_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
             (body.title, body.summary, body.status, body.project_id, stamp, stamp),
         )
-        return get(conn, cursor.lastrowid)
+        idea = get(conn, cursor.lastrowid)
+        if note_bodies is not None:
+            conn.executemany(
+                "INSERT INTO blocks (idea_id, kind, body, position, created_at, updated_at) "
+                "VALUES (?, 'note', ?, ?, ?, ?)",
+                ((idea["id"], text, position, stamp, stamp) for position, text in enumerate(note_bodies)),
+            )
+            idea["blocks"] = ordered(conn, "ideas", idea["id"])
+        return idea
 
 
 def read_idea(db_path: Path, idea_id: int):

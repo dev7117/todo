@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
 
 from .db import connect, now
-from .tasks import Task
+from .tasks import TASK_COLUMNS, Task
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Status = Literal["active", "paused", "done", "archived"]
@@ -90,11 +90,12 @@ def get(conn, project_id):
     return {**dict(row), "progress": progress(conn, project_id)}
 
 
-def read_projects(db_path: Path):
+def read_projects(db_path: Path, *, include_archived: bool = True):
     with closing(connect(db_path)) as conn, conn:
         conn.execute("BEGIN")
         return [get(conn, row["id"]) for row in conn.execute(
-            "SELECT id FROM projects ORDER BY status IN ('done', 'archived'), id"
+            "SELECT id FROM projects WHERE ? OR status != 'archived' ORDER BY status IN ('done', 'archived'), id",
+            (include_archived,),
         )]
 
 
@@ -124,7 +125,7 @@ def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
             project = get(conn, project_id)
             day = local_date()
             return {**project, "tasks": [{**dict(row), "is_today": row["today_on"] == day} for row in conn.execute(
-                "SELECT * FROM tasks WHERE project_id = ? ORDER BY status IN ('done', 'cancelled'), id",
+                f"SELECT {TASK_COLUMNS} FROM tasks WHERE project_id = ? ORDER BY status IN ('done', 'cancelled'), id",
                 (project_id,),
             )]}
 
