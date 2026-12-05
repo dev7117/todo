@@ -47,6 +47,8 @@ test.beforeEach(async ({ page }) => {
 
 async function command(page: Page, label: string) {
   await page.keyboard.press("Control+k");
+  await expect(page.getByRole("dialog")).toHaveAccessibleName("Command palette");
+  await expect(page.getByLabel("Filter choices")).toBeFocused();
   await page.keyboard.type(label);
   await page.keyboard.press("Enter");
 }
@@ -104,7 +106,7 @@ test("palette changes exactly the selected tasks and returns focus", async ({ pa
   await page.keyboard.type("waiting"); await page.keyboard.press("Enter");
   const second = card("Review");
   const waiting = page.getByRole("region", { name: "Waiting" });
-  await expect(second).toBeFocused();
+  await expect(waiting.getByRole("button", { name: /^Review / })).toBeFocused();
   await command(page, "Move to project");
   await expect(page.getByRole("dialog")).toHaveAccessibleName("Move to project");
   await page.keyboard.type("Library"); await page.keyboard.press("Enter");

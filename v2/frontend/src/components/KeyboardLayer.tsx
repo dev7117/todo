@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Keyboard, X } from "lucide-react";
 import { composing, type KeyboardRow, type KeyboardScope, shortcutBlocked, TaskKeyboard, visibleRows } from "../lib/taskKeyboard";
 import { request, statuses, type Status } from "../lib/tasks";
@@ -38,7 +39,7 @@ export default function KeyboardLayer({ children, navigate }: { children: ReactN
       origin.current = document.activeElement as HTMLElement;
       targets.current = rows;
     }
-    setQuery(""); setError(""); setNotice(""); setMode(next);
+    flushSync(() => { setQuery(""); setError(""); setNotice(""); setMode(next); });
   }
   function restore(previous: HTMLElement | null) {
     const id = previous?.closest<HTMLElement>("li[data-task-id]")?.dataset.taskId;
@@ -49,7 +50,8 @@ export default function KeyboardLayer({ children, navigate }: { children: ReactN
   }
   function close() {
     dialog.current?.close();
-    setMode(null);
+    // Make the next shortcut available before giving the invoking card focus.
+    flushSync(() => { setMode(null); setBusy(false); });
     restore(origin.current);
   }
   function focusSearch() {
@@ -81,6 +83,7 @@ export default function KeyboardLayer({ children, navigate }: { children: ReactN
       await list?.refresh();
       const failures = rows.filter((_, index) => results[index].status === "rejected");
       if (moving) {
+        flushSync(() => setBusy(false));
         if (document.activeElement === document.body || document.activeElement === moving.button) restore(moving.button);
         setNotice(failures.length ? "Could not move task. Try again." : `${moving.task.title} · ${label}`);
         return;
@@ -112,7 +115,7 @@ export default function KeyboardLayer({ children, navigate }: { children: ReactN
     (search.current ?? dialog.current?.querySelector("button"))?.focus();
   }, [mode]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     function keydown(event: KeyboardEvent) {
       if (mode || busy || shortcutBlocked(event) || event.altKey) return;
       const rows = visibleRows(scope);
