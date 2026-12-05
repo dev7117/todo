@@ -1,7 +1,8 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Keyboard, X } from "lucide-react";
 import { composing, type KeyboardRow, type KeyboardScope, shortcutBlocked, TaskKeyboard, visibleRows } from "../lib/taskKeyboard";
-import { request, statuses } from "../lib/tasks";
+import { request, statuses, type Status } from "../lib/tasks";
 
 type Mode = "commands" | "status" | "project" | "help" | "create";
 const titles: Record<Mode, string> = {
@@ -9,7 +10,7 @@ const titles: Record<Mode, string> = {
   help: "Keyboard shortcuts", create: "Quick add task",
 };
 const shortcuts = [
-  ["j / ↓", "Next task"], ["k / ↑", "Previous task"], ["Enter", "Edit focused task"],
+  ["j / ↓", "Next task"], ["k / ↑", "Previous task"], ["Enter", "Open focused task"],
   ["x", "Toggle task selection"], ["s", "Change status"], ["c", "Create task"],
   ["/", "Focus search"], ["⌘ K / Ctrl K", "Open command palette"],
   ["Esc", "Close or clear selection"], ["?", "Show shortcuts"],
@@ -38,14 +39,20 @@ export default function KeyboardLayer({ children, navigate }: { children: ReactN
       origin.current = document.activeElement as HTMLElement;
       targets.current = rows;
     }
-    setQuery(""); setError(""); setNotice(""); setMode(next);
+    flushSync(() => { setQuery(""); setError(""); setNotice(""); setMode(next); });
+  }
+  function restore(previous: HTMLElement | null) {
+    const id = previous?.closest<HTMLElement>("li[data-task-id]")?.dataset.taskId;
+    const replacement = id ? scope.rows.get(Number(id))?.button : null;
+    const fallback = visibleRows(scope)[0]?.button ?? document.querySelector<HTMLElement>('input[aria-label="Filter tasks"], main input:enabled, main button:enabled');
+    if (previous?.isConnected && previous !== document.body && !previous.matches(":disabled") && !previous.closest("details:not([open])")) previous.focus();
+    else (replacement ?? fallback ?? document.querySelector<HTMLElement>("main"))?.focus();
   }
   function close() {
     dialog.current?.close();
-    setMode(null);
-    const previous = origin.current;
-    if (previous?.isConnected && previous !== document.body && !previous.matches(":disabled") && !previous.closest("details:not([open])")) previous.focus();
-    else (visibleRows(scope)[0]?.button ?? document.querySelector<HTMLElement>("main"))?.focus();
+    // Make the next shortcut available before giving the invoking card focus.
+    flushSync(() => { setMode(null); setBusy(false); });
+    restore(origin.current);
   }
   function focusSearch() {
     document.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
@@ -66,26 +73,27 @@ export default function KeyboardLayer({ children, navigate }: { children: ReactN
     close();
     run(row);
   }
-  async function apply(body: object, label: string) {
+  async function apply(body: object, label: string, moving?: KeyboardRow) {
     if (busy) return;
     setBusy(true); setError("");
-    const rows = targets.current;
+    const rows = moving ? [moving] : targets.current;
     const list = scope.list;
     try {
       const results = await Promise.allSettled(rows.map(({ task }) => request(`/${task.id}`, "PATCH", body)));
       await list?.refresh();
       const failures = rows.filter((_, index) => results[index].status === "rejected");
+      if (moving) {
+        flushSync(() => setBusy(false));
+        if (document.activeElement === document.body || document.activeElement === moving.button) restore(moving.button);
+        setNotice(failures.length ? "Could not move task. Try again." : `${moving.task.title} · ${label}`);
+        return;
+      }
       if (failures.length) {
         targets.current = failures;
         setError(`Could not update ${failures.length} of ${rows.length} tasks. Choose again to retry.`);
         return;
       }
       close();
-      // A status, project or Today filter may remove the invoking row on refresh.
-      requestAnimationFrame(() => {
-        if (document.activeElement === document.body)
-          (visibleRows(scope)[0]?.button ?? document.querySelector<HTMLElement>("main"))?.focus();
-      });
       setNotice(`${label} · ${rows.length} ${rows.length === 1 ? "task" : "tasks"}`);
     } catch (err) { setError((err as Error).message); }
     finally { setBusy(false); }
@@ -107,9 +115,9 @@ export default function KeyboardLayer({ children, navigate }: { children: ReactN
     (search.current ?? dialog.current?.querySelector("button"))?.focus();
   }, [mode]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     function keydown(event: KeyboardEvent) {
-      if (mode || shortcutBlocked(event) || event.altKey) return;
+      if (mode || busy || shortcutBlocked(event) || event.altKey) return;
       const rows = visibleRows(scope);
       const index = rows.findIndex((row) => row.button.closest("li")?.contains(event.target as Node));
       const selected = rows.filter((row) => row.selected);
@@ -118,13 +126,33 @@ export default function KeyboardLayer({ children, navigate }: { children: ReactN
         if (event.key.toLowerCase() !== "k" || event.shiftKey) return;
         event.preventDefault(); open("commands", current); return;
       }
+      const focused = rows[index];
+      const board = scope.list?.board;
       switch (event.key) {
+        case "h": case "ArrowLeft": case "l": case "ArrowRight": {
+          if (!board || !focused) return;
+          const columns = Array.from(document.querySelectorAll<HTMLElement>("[data-column]"), (el) => el.dataset.column as Status);
+          const delta = event.key === "h" || event.key === "ArrowLeft" ? -1 : 1;
+          const status = columns[columns.indexOf(focused.task.status) + delta];
+          if (status && !event.repeat) void apply({ status }, statuses[status], focused);
+          break;
+        }
+        case "[": case "]": {
+          if (!board || !focused) return;
+          const populated = [...new Set(rows.map((row) => row.task.status))];
+          const status = populated[populated.indexOf(focused.task.status) + (event.key === "[" ? -1 : 1)];
+          const across = rows.filter((row) => row.task.status === status);
+          const rank = rows.filter((row) => row.task.status === focused.task.status).indexOf(focused);
+          across[Math.min(rank, across.length - 1)]?.button.focus();
+          break;
+        }
         case "j": case "ArrowDown": case "k": case "ArrowUp": {
           if (!rows.length) return;
           const next = event.key === "j" || event.key === "ArrowDown";
-          const first = next ? 0 : rows.length - 1;
-          const adjacent = Math.max(0, Math.min(rows.length - 1, index + (next ? 1 : -1)));
-          rows[index < 0 ? first : adjacent].button.focus();
+          const column = board && focused ? rows.filter((row) => row.task.status === focused.task.status) : rows;
+          const position = column.indexOf(focused);
+          const adjacent = Math.max(0, Math.min(column.length - 1, position + (next ? 1 : -1)));
+          column[position < 0 ? (next ? 0 : column.length - 1) : adjacent].button.focus();
           break;
         }
         case "x":
@@ -217,7 +245,7 @@ export default function KeyboardLayer({ children, navigate }: { children: ReactN
           <button className="btn btn-quiet btn-sm" aria-label="Close dialog" disabled={busy} onClick={close}><X size={16} /></button>
         </div>
         {mode === "help" ? <dl className="divide-y divide-edge">
-          {shortcuts.map(([key, label]) => <div key={key} className="flex items-center justify-between py-2"><dt>{label}</dt><dd><kbd className="tag">{key}</kbd></dd></div>)}
+          {[...(scope.list?.board ? [["h / l · ← / →", "Move card one column"], ["[ / ]", "Focus adjacent column"]] : []), ...shortcuts].map(([key, label]) => <div key={key} className="flex items-center justify-between py-2"><dt>{label}</dt><dd><kbd className="tag">{key}</kbd></dd></div>)}
         </dl> : <>
           {(mode === "project" || mode === "status" || (mode === "commands" && rows.length > 0)) &&
             <p className="mb-3 text-sm text-muted">{rows.length === 1 ? rows[0].task.title : `${rows.length} tasks selected`}</p>}

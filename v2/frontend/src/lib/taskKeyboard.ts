@@ -23,6 +23,7 @@ export interface KeyboardRow {
 }
 
 interface TaskList {
+  board: boolean;
   projects: Project[];
   refresh: () => Promise<void>;
 }
@@ -34,11 +35,11 @@ export interface KeyboardScope {
 
 export const TaskKeyboard = createContext<KeyboardScope | null>(null);
 
-export function useTaskList(projects: Project[], refresh: () => Promise<void>) {
+export function useTaskList(projects: Project[], refresh: () => Promise<void>, board = false) {
   const scope = useContext(TaskKeyboard);
   useLayoutEffect(() => {
     if (!scope) return;
-    scope.list = { projects, refresh };
+    scope.list = { projects, refresh, board };
     return () => { scope.list = null; };
   });
 }
