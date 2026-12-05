@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTaskList } from "../lib/taskKeyboard";
+import TodayDashboard from "../components/TodayDashboard";
 import TaskBoard from "../components/TaskBoard";
 import FromV1 from "../components/FromV1";
 
@@ -78,12 +79,8 @@ export default function HomePage({ today = false, taskId, onFilter }: { today?: 
     <TaskRow key={task.id} task={task} tasks={tasks} projects={projects} depth={depth} initiallyOpen={!!taskId} onChange={update} onAdd={append} />
   ));
 
-  return (
-    <div className="anim-fade">
-      <header className={board ? "mb-4" : "mb-8"}>
-        <h1 className="page-title">{taskId ? "Task" : today ? "Today" : "Tasks"}</h1>
-        {!board && <p className="mt-1 text-muted">{taskId ? "Details, notes, and every change." : "A little focus for the day ahead."}</p>}
-      </header>
+  const content = (
+    <>
       {!taskId && <form className="mb-6 flex gap-2" onSubmit={add}>
         <input ref={addInput} className="field min-w-0 flex-1" aria-label="New task" placeholder={today ? "Add a task for today…" : "Add a task…"}
           required value={title} disabled={busy || loading || !!loadError} onChange={(event) => setTitle(event.target.value)} />
@@ -122,6 +119,15 @@ export default function HomePage({ today = false, taskId, onFilter }: { today?: 
         </section>
       )}
       {!today && !taskId && <FromV1 />}
+    </>
+  );
+  return (
+    <div className="anim-fade">
+      <header className={board ? "mb-4" : "mb-8"}>
+        <h1 className="page-title">{taskId ? "Task" : today ? "Today" : "Tasks"}</h1>
+        {!board && <p className="mt-1 text-muted">{taskId ? "Details, notes, and every change." : "A little focus for the day ahead."}</p>}
+      </header>
+      {today ? <TodayDashboard>{content}</TodayDashboard> : content}
     </div>
   );
 }
