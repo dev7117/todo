@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .db import connect
 
-from . import __version__, config, from_v1, tasks, migrate, projects, ideas, blocks, search
+from . import __version__, bar, config, from_v1, tasks, migrate, projects, ideas, blocks, search
 from .briefing import Briefing
 from .agent_work import AgentWork
 
@@ -73,6 +73,7 @@ def create_app(cfg: config.Config | None = None, *, agent_work: AgentWork | None
         agents.refresh()
         return agents.payload()
 
+    app.include_router(bar.router(cfg.db_path, local_date, zone))
     app.include_router(tasks.router(cfg.db_path, local_date))
     app.include_router(search.router(cfg.db_path))
     app.include_router(projects.router(cfg.db_path, local_date))
