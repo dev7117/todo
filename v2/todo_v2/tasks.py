@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 
 from .db import connect, now
 
+TASK_COLUMNS = "id, title, notes, status, parent_id, project_id, created_at, updated_at, completed_at, today_on"
+
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Status = Literal["inbox", "todo", "in_progress", "waiting", "done", "cancelled"]
 Parent = Annotated[int, Field(strict=True, gt=0)]
@@ -69,10 +71,7 @@ def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
 
     def get(conn, task_id: int) -> dict:
         # This projection also defines the task snapshot recorded in create history.
-        row = conn.execute("""
-            SELECT id, title, notes, status, parent_id, created_at, updated_at,
-                   completed_at, project_id, today_on FROM tasks WHERE id = ?
-        """, (task_id,)).fetchone()
+        row = conn.execute(f"SELECT {TASK_COLUMNS} FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "Task not found")
         return {**dict(row), "is_today": row["today_on"] == local_date()}
@@ -103,7 +102,7 @@ def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
         with closing(connect(db_path)) as conn:
             day = local_date()
             return [{**dict(row), "is_today": row["today_on"] == day} for row in conn.execute(
-                "SELECT * FROM tasks ORDER BY status IN ('done', 'cancelled'), id"
+                f"SELECT {TASK_COLUMNS} FROM tasks ORDER BY status IN ('done', 'cancelled'), id"
             )]
 
     @api.get("/today", response_model=list[Task])
@@ -111,7 +110,7 @@ def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
         # A read only: never clear yesterday's stored date or write audit history.
         with closing(connect(db_path)) as conn:
             return [{**dict(row), "is_today": True} for row in conn.execute(
-                "SELECT * FROM tasks WHERE today_on = ? AND status NOT IN ('done', 'cancelled') ORDER BY id",
+                f"SELECT {TASK_COLUMNS} FROM tasks WHERE today_on = ? AND status NOT IN ('done', 'cancelled') ORDER BY id",
                 (local_date(),),
             )]
 
@@ -196,7 +195,8 @@ def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
         with closing(connect(db_path)) as conn:
             get(conn, task_id)
             return [dict(row) for row in conn.execute(
-                "SELECT * FROM task_history WHERE task_id = ? ORDER BY id", (task_id,),
+                "SELECT id, task_id, timestamp, field, old_value, new_value FROM task_history "
+                "WHERE task_id = ? ORDER BY id", (task_id,),
             )]
 
     return api

@@ -28,28 +28,35 @@ Container: `docker build -f v2/Dockerfile -t todo-v2:local v2`, then run it with
 
 On startup, if anything is pending, the runner first takes one online backup (SQLite backup API) to `<db>.pre-migrate-<UTC stamp>-v<current>.bak` beside the database, then applies every pending migration. Nothing pending means no backup.
 
+## Import personal records from v1
+
+**Cutover step B2.** Stop v1, then snapshot the stopped database with SQLite’s
+`.backup` command or Python’s `sqlite3.Connection.backup()`. Write the single
+snapshot file to a container-readable location under `/data`. If using a
+`TODO_V2_LEGACY_DIR` mount, a prepared snapshot can also be placed under
+`/legacy`. The mount makes that file available inside the container. Running the
+importer with `--from` selects the file to open.
+It refuses directories and snapshots with a sibling `-wal`, `-shm` or `-journal`.
+
+Preview the import with `python -m todo_v2.import_v1 --dry-run --from /data/v1-snapshot.db`.
+Review the local output, then use `--apply` with the same snapshot and task
+selections. Dry-run stdout includes titles. Both `--skip` and `--to-idea`
+accept open personal task IDs. Apply requires `--allow-existing` when the
+destination contains projects, tasks or ideas outside the import map.
+
+Exclusion counts use the first matching reason for each row. Work area takes
+precedence, followed by a customer on the row or its project, then a work
+project. Closed tasks include done and cancelled tasks. Archived projects and
+promoted or dropped ideas appear in their respective closed columns.
+
 ## Optional v1 view
 
-Set `TODO_V2_V1_DB` to a v1 database to show its open
-tasks in the read-only "From v1" section. Unset or missing files hide the section;
-`GET /api/from-v1` returns `{"enabled": false, "items": []}`. Enabled responses contain
-an array of titles, excluding `done` and `cancelled`. An unreadable or incompatible
-database returns 503 without exposing its path.
-
-For a preview container, add these arguments to `docker run`:
-
-```bash
---mount type=bind,src=/path/to/v1-data,dst=/legacy,readonly \
---env TODO_V2_V1_DB=/legacy/todo.db
-```
-
-Mount the whole v1 data folder read-only so the `-wal` and `-shm` files are visible
-when present. The connection uses SQLite URI `mode=ro` when a `-wal` file exists
-beside the database, making committed WAL rows visible. Otherwise it uses
-`mode=ro&immutable=1` to read the main file without creating sidecars, including
-for a WAL-mode file in a read-only directory. The view never writes or checkpoints
-the source database. This view does not import or edit v1 tasks; #20 owns the
-import, within the #27 rebuild.
+Set `TODO_V2_V1_DB` to a prepared v1 snapshot to show its open tasks in the
+read-only "From v1" section. Unset or missing files hide the section.
+`GET /api/from-v1` returns `{"enabled": false, "items": []}` when disabled.
+Enabled responses contain an array of titles, excluding `done` and
+`cancelled`. An unreadable or incompatible database returns 503 without
+exposing its path. The importer has its own explicit `--from` argument.
 
 ## Design
 
