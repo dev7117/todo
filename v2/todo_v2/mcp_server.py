@@ -4,7 +4,7 @@ import re
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -23,8 +23,8 @@ READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
 
 
-Area = Annotated[str, Field(description="Use personal or omit. Work items are not stored here.")]
-CaptureCustomer = Annotated[str, Field(description="Omit or leave empty for personal captures.")]
+Area = Annotated[Literal["personal", "work"], Field(description="Use personal or omit. Work items are not stored here.")]
+Customer = Annotated[str, Field(max_length=0, description="Omit or leave empty for personal items.")]
 
 
 class PersonalTool(Tool):
@@ -35,13 +35,12 @@ class PersonalTool(Tool):
         if unknown:
             raise ToolError(f"Unknown arguments for {self.name}: {', '.join(sorted(unknown))}")
 
-        area = arguments.get("area")
+        area = arguments.get("area", "personal")
         customer = arguments.get("customer")
-        is_write = not (self.annotations and self.annotations.read_only_hint)
-        if isinstance(area, str) and area.strip().casefold() == "work":
+        if area == "work" or (isinstance(customer, str) and customer != ""):
             raise ToolError("Work items aren't stored in this app.")
-        if is_write and isinstance(customer, str) and customer.strip():
-            raise ToolError("Work items aren't stored in this app.")
+        if area != "personal":
+            raise ToolError("Invalid area. Use 'personal' or omit the argument.")
         return await super().run(arguments, context, convert_result=convert_result)
 
 
@@ -105,12 +104,12 @@ def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork
         return register
 
     @tool(READ)
-    def list_projects(include_archived: bool = False, area: Area | None = None, customer: str | None = None) -> list[dict[str, Any]]:
+    def list_projects(include_archived: bool = False, area: Area = "personal", customer: Customer | None = None) -> list[dict[str, Any]]:
         """List projects with their progress. Set include_archived to see archived projects."""
         return projects.read_projects(db_path, include_archived=include_archived)
 
     @tool(READ)
-    def list_tasks(area: Area | None = None, project: str | None = None, customer: str | None = None,
+    def list_tasks(area: Area = "personal", project: str | None = None, customer: Customer | None = None,
                    assignee: str | None = None, status: list[tasks.Status] | None = None,
                    today: bool | None = None, include_closed: bool = False,
                    limit: Annotated[int, Field(ge=1, le=500)] = 100) -> list[dict[str, Any]]:
@@ -124,37 +123,37 @@ def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork
                                 include_closed=include_closed, limit=limit)
 
     @tool(READ)
-    def get_task(task_id: int, area: Area | None = None, customer: str | None = None) -> dict[str, Any]:
+    def get_task(task_id: int, area: Area = "personal", customer: Customer | None = None) -> dict[str, Any]:
         """Get one task with its notes and Today membership."""
         with closing(connect(db_path)) as conn:
             return tasks.get_task(conn, task_id, local_date())
 
     @tool(READ)
     def search_tasks(query: Annotated[str, Field(max_length=500)], include_closed: bool = False,
-                     area: Area | None = None, customer: str | None = None,
+                     area: Area = "personal", customer: Customer | None = None,
                      limit: Annotated[int, Field(ge=1, le=50)] = 10) -> list[search.Hit]:
         """Find open tasks matching a literal phrase in their titles or notes."""
         return search.find(db_path, query, tasks_only=True, include_closed=include_closed, limit=limit).hits
 
     @tool(READ)
-    def list_ideas(customer: str | None = None, project: str | None = None, query: str | None = None,
-                   status: ideas.StatusFilter | None = "open", area: Area | None = None,
+    def list_ideas(customer: Customer | None = None, project: str | None = None, query: str | None = None,
+                   status: ideas.StatusFilter | None = "open", area: Area = "personal",
                    limit: Annotated[int, Field(ge=1, le=500)] = 50) -> list[dict[str, Any]]:
         """List open ideas. Use null status for all, a project title/id, or words across title, summary and blocks."""
         return ideas.read_ideas(db_path, status, project_id(db_path, project), query=query, limit=limit)
 
     @tool(READ)
-    def get_idea(idea_id: int, area: Area | None = None, customer: str | None = None) -> dict[str, Any]:
+    def get_idea(idea_id: int, area: Area = "personal", customer: Customer | None = None) -> dict[str, Any]:
         """Get an idea and its ordered blocks."""
         return ideas.read_idea(db_path, idea_id)
 
     @tool(READ)
-    def list_agent_work(area: Area | None = None, customer: str | None = None) -> dict[str, Any]:
+    def list_agent_work(area: Area = "personal", customer: Customer | None = None) -> dict[str, Any]:
         """Read the current cached Agent Work snapshot."""
         return agents.payload()
 
     @tool(READ)
-    def get_overview(area: Area | None = None, customer: str | None = None) -> dict[str, Any]:
+    def get_overview(area: Area = "personal", customer: Customer | None = None) -> dict[str, Any]:
         """Start here for projects, today's open tasks, the Inbox and open ideas."""
         rows = tasks.read_tasks(db_path, local_date())
         groups = {
@@ -167,8 +166,8 @@ def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork
 
     @tool(WRITE)
     def capture_idea(title: tasks.Title, summary: str = "", blocks: list[BlockInput] = Field(default_factory=list),
-                     customer: CaptureCustomer | None = None, project: str | None = None,
-                     area: Area | None = None, source: str = "mcp") -> dict[str, Any]:
+                     customer: Customer | None = None, project: str | None = None,
+                     area: Area = "personal", source: str = "mcp") -> dict[str, Any]:
         """Capture a seed idea with ordered notes and an optional project title/id.
 
         Source is accepted for compatibility. Work items cannot be captured.
@@ -177,15 +176,15 @@ def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork
         return ideas.insert_idea(db_path, body, note_bodies=[block.note_body() for block in blocks])
 
     @tool(WRITE)
-    def create_task(title: tasks.Title, notes: str = "", area: Area | None = None,
-                    customer: CaptureCustomer | None = None) -> dict[str, Any]:
+    def create_task(title: tasks.Title, notes: str = "", area: Area = "personal",
+                    customer: Customer | None = None) -> dict[str, Any]:
         """Capture an unassigned Inbox task for review."""
         return tasks.insert_task(db_path, local_date(), tasks.CreateTask(title=title, notes=notes), status="inbox")
 
     server = MCPServer(tools=registered, name="todo", title="Todo", instructions=(
         "Start with get_overview. Search before adding a task. "
         "New tasks go to the Inbox for review and new ideas start as seeds. "
-        "Only personal items are stored here. Omit customer when capturing a task or idea."
+        "Only personal items are stored here. Omit customer on reads and writes."
     ))
 
     server.streamable_http_app(

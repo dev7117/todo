@@ -123,7 +123,16 @@ def test_work_items_are_rejected_before_capture(client):
     for name in READS:
         args = required.get(name, {})
         assert "Work items aren't stored in this app." in tool_error(client, name, area="work", **args)
+        assert "Work items aren't stored in this app." in tool_error(client, name, customer="Paper fleet", **args)
         assert call(client, name, area="personal", customer="", **args) == call(client, name, **args)
+
+
+@pytest.mark.parametrize("area", ["home", "", None])
+def test_invalid_area_returns_no_tasks_and_creates_nothing(client, area):
+    task = call(client, "create_task", title="Fold the paper compass")
+    assert "Invalid area" in tool_error(client, "list_tasks", area=area)
+    assert "Invalid area" in tool_error(client, "create_task", title="Cut the wax dial", area=area)
+    assert call(client, "list_tasks", customer="", area="personal") == [task]
 
 
 def test_writes_and_reads(client, monkeypatch):
@@ -182,7 +191,7 @@ def test_task_and_project_filters(client):
     cancelled = task("compass", "cancelled")
     active = task("vane", "in_progress", True, project["id"])
     waiting = task("pennant", "waiting")
-    assert call(client, "list_tasks", customer="unused", area="personal") == [active, waiting]
+    assert call(client, "list_tasks", customer="", area="personal") == [active, waiting]
     assert call(client, "list_tasks", include_closed=True) == client.get("/api/tasks").json()
     assert call(client, "list_tasks", status=["done"], today=True, project="ribbon_planet", limit=1) == [done]
     assert call(client, "list_tasks", project=str(project["id"]), today=True) == [active]
@@ -255,7 +264,7 @@ def test_idea_capture_and_filters(client):
     assert ids(status=None) == [idea["id"], *by_status.values()]
     for status, idea_id in by_status.items():
         assert ids(status=status) == [idea_id]
-    assert ids(project="wax boats", query="CLASP sail rigging mas", area="personal", customer="unused") == [idea["id"]]
+    assert ids(project="wax boats", query="CLASP sail rigging mas", area="personal", customer="") == [idea["id"]]
     assert ids(project=str(project["id"]), query="clasp sail keel") == []
     assert ids(query="keel", project="Wax boats") == []
     assert len(ids(status=None, query="keel", limit=1)) == 1
