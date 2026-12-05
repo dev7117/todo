@@ -102,7 +102,7 @@ export default function KeyboardLayer({ children, navigate }: { children: ReactN
     if (busy || !query.trim()) return;
     setBusy(true); setError("");
     try {
-      await request("", "POST", { title: query.trim(), ...(["/today", "/morning"].includes(location.pathname) ? { today: true } : {}) });
+      await request("", "POST", { title: query.trim(), ...(location.pathname === "/today" ? { today: true } : {}) });
       await scope.list?.refresh();
       close(); setNotice("Task created");
     } catch (err) { setError((err as Error).message); }

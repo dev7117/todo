@@ -1,0 +1,33 @@
+import type { ReactNode } from "react";
+import { useBriefing, type Digest } from "../lib/briefing";
+import BriefingNews from "./BriefingNews";
+import Title from "./BriefingTitle";
+
+function Decisions({ decisions }: { decisions: Digest["decisions"] }) {
+  if (!decisions.items.length) return null;
+  const sorted = [...decisions.items].sort((a, b) => {
+    if (a.waiting_since === null) return b.waiting_since === null ? 0 : 1;
+    return b.waiting_since === null ? -1 : a.waiting_since.localeCompare(b.waiting_since);
+  });
+  return <section className="mb-6 [overflow-wrap:anywhere]" aria-labelledby="today-decisions">
+    <h2 id="today-decisions" className="mb-3 text-xl font-semibold">Waiting on your yes</h2>
+    <ul className="well divide-y divide-edge">{sorted.map(d =>
+      <li key={d.id} className="flex items-baseline justify-between gap-3 px-4 py-2.5">
+        <Title item={d} /><span className="shrink-0 text-sm tabular text-muted">
+          {d.days_waiting === null ? "Wait unknown" : `${d.days_waiting} ${d.days_waiting === 1 ? "day" : "days"} waiting`}
+        </span>
+      </li>)}</ul>
+    {decisions.truncated && <p className="mt-2 text-sm text-muted">More not shown.</p>}
+  </section>;
+}
+
+export default function TodayDashboard({ children }: { children: ReactNode }) {
+  const { snapshot, refreshFailed } = useBriefing();
+  return <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+    <div className="min-w-0">
+      {snapshot?.payload && <Decisions decisions={snapshot.payload.decisions} />}
+      {children}
+    </div>
+    <BriefingNews snapshot={snapshot} refreshFailed={refreshFailed} />
+  </div>;
+}

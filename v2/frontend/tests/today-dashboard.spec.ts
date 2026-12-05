@@ -12,25 +12,26 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await server?.close(); });
 
 type Response = { payload: unknown; status: string; age?: number };
-async function open(page: Page, response: Response) {
+async function open(page: Page, response: Response | Promise<Response>, path = "today") {
   // The UTC date has rolled over, but it is still December 5 in Detroit.
   await page.clock.setFixedTime(new Date("2026-12-06T02:00:00Z"));
-  await page.route("**/api/**", route => {
+  await page.route("**/api/**", async route => {
     const path = new URL(route.request().url()).pathname;
     const tasks = ["Pack supplies", "Check proofs", "Later"].map((title, i) =>
       ({ id: i + 1, title, status: "todo", notes: "", is_today: i < 2, project_id: null, parent_id: null }));
-    const json = path === "/api/briefing/morning" ? response : path === "/api/tasks" ? tasks
+    const json = path === "/api/briefing/morning" ? await response : path === "/api/tasks" ? tasks
       : path === "/api/agent-work" ? { waiting_on_dev: [] } : [];
     return route.fulfill({ json });
   });
   await page.route("**/health", route => route.fulfill({ json: { version: "test", schema_version: 6 } }));
-  await page.goto(new URL("morning", server.resolvedUrls!.local[0]).href);
+  await page.goto(new URL(path, server.resolvedUrls!.local[0]).href);
   await expect(page.getByRole("button", { name: "Edit Pack supplies" })).toBeVisible();
 }
 
 test("decisions, task keyboard scope, alerts and topic stories", async ({ page }) => {
   await open(page, { status: "ok", payload: fixture });
-  await expect(page.locator("main h2")).toHaveText(["Waiting on your yes", "Today", "Briefing"]);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
+  await expect(page.locator("main h2")).toHaveText(["Waiting on your yes", "Briefing"]);
   await expect(page.getByRole("region", { name: "Waiting on your yes" }).getByRole("listitem").first()).toContainText("7 days waiting");
   await expect(page.getByText(/Stale edition/)).toHaveCount(0);
   await expect(page.locator("main h3")).toHaveText(["Alerts", "Field notes", "In the workshop"]);
@@ -101,9 +102,11 @@ test("a failed Todo refresh keeps the previous Briefing snapshot", async ({ page
 test("quick add schedules the new task for Today", async ({ page }) => {
   await open(page, { status: "ok", payload: fixture });
   await page.keyboard.press("c");
-  await page.getByRole("textbox", { name: "Task title" }).fill("Order binding samples");
+  const input = page.getByRole("textbox", { name: "New task" });
+  await expect(input).toBeFocused();
+  await input.fill("Order binding samples");
   const posted = page.waitForRequest(req => new URL(req.url()).pathname === "/api/tasks" && req.method() === "POST");
-  await page.getByRole("button", { name: "Add task" }).click();
+  await page.getByRole("button", { name: "Add", exact: true }).click();
   expect((await posted).postDataJSON()).toEqual({ title: "Order binding samples", today: true });
 });
 
@@ -123,7 +126,8 @@ for (const feed of ["missing", "not_expected"]) {
     const { alerts, alerts_truncated, ...payload } = fixture;
     await open(page, { status: "ok", payload: { ...payload, decisions: { feed, items: [], truncated: false } } });
     if (feed === "missing") await expect(page.getByText("Sage’s list didn’t arrive.")).toBeVisible();
-    else await expect(page.getByText("Waiting on your yes")).toHaveCount(0);
+    else await expect(page.getByText("Sage’s list didn’t arrive.")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Waiting on your yes" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Alerts" })).toHaveCount(0);
     await expect(page.getByText(payload.topics[0].stories[0].title)).toBeVisible();
   });
@@ -136,3 +140,37 @@ test("no edition yet", async ({ page }) => {
   await expect(page.getByText("No briefing yet.")).toBeVisible();
   await expect(page.getByText(/Stale edition/)).toHaveCount(0);
 });
+
+test("a received empty decision list leaves only tasks and news", async ({ page }) => {
+  await open(page, { status: "ok", payload: { ...fixture, decisions: { ...fixture.decisions, items: [] } } });
+  await expect(page.getByRole("heading", { name: "Briefing" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Waiting on your yes" })).toHaveCount(0);
+});
+
+test("Morning links redirect to Today and select its navigation item", async ({ page }) => {
+  await open(page, { status: "ok", payload: fixture }, "morning?status=todo");
+  await expect(page).toHaveURL(/\/today\?status=todo$/);
+  const nav = page.getByRole("navigation");
+  await expect(nav.getByRole("link", { name: "Morning" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Today" })).toHaveAttribute("aria-current", "page");
+});
+
+for (const width of [1440, 390]) {
+  test(`unconfigured note leaves the task list in place at width ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    let resolve!: (response: Response) => void;
+    const pending = new Promise<Response>(done => { resolve = done; });
+    await open(page, pending);
+    await expect(page.getByText("Loading Briefing…")).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const tasks = page.getByRole("region", { name: "Active tasks" });
+    const before = (await tasks.boundingBox())!;
+    resolve({ status: "unconfigured", payload: null });
+    const note = page.getByText("Briefing not configured.");
+    await expect(note).toBeVisible();
+    expect(await tasks.boundingBox()).toEqual(before);
+    const box = (await note.boundingBox())!;
+    if (width === 390) expect(box.y).toBeGreaterThanOrEqual(before.y + before.height);
+    else expect(box.x).toBeGreaterThanOrEqual(before.x + before.width);
+  });
+}
