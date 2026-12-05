@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from .agent_work import NoRedirects, iso
 
@@ -18,7 +18,6 @@ MAX_BYTES = 2 * 1024 * 1024
 
 
 class Edition(BaseModel):
-    model_config = ConfigDict(extra="forbid")
     date: date
 
 

@@ -93,11 +93,9 @@ def test_last_good_on_error_and_recovery(upstream, digest, code, caplog):
 
 @pytest.mark.parametrize("field,value", [
     ("schema", "other/2"), ("edition", {"date": "yesterday"}), ("decisions", {}),
-    ("topics", [{"topic": "garden", "stories": [None]}]), ("sources", {"missing": None}),
+    ("topics", [{"topic": "garden", "label": "Garden", "stories": [None]}]), ("sources", {"missing": None}),
     ("alerts", [{"id": "incomplete"}]), ("alerts_truncated", "false"),
     ("topics_truncated", "true"), ("topics_truncated", None),
-    ("edition", {"date": "2026-12-05", "replayed": False}),
-    ("edition", {"date": "2026-12-05", "ingested_at": "2026-12-05T12:00:00Z"}),
 ])
 def test_invalid_payload_preserves_cache(upstream, digest, field, value, caplog):
     caplog.set_level(logging.DEBUG)
@@ -108,6 +106,28 @@ def test_invalid_payload_preserves_cache(upstream, digest, field, value, caplog)
     assert digest["alerts"][0]["title"] not in caplog.text
     upstream.body = b"not JSON"
     assert reader.payload()["payload"] == good["payload"]
+
+
+def test_unknown_fields_are_omitted_from_fresh_and_cached_payloads(monkeypatch, upstream, digest):
+    extended = json.loads(upstream.body)
+    edition = extended["edition"]
+    edition.update(ingested_at="2026-12-05T12:00:00Z", replayed=True)
+    decisions = extended["decisions"]
+    topic = extended["topics"][0]
+    for obj in (extended, edition, extended["sources"], decisions, decisions["items"][0],
+                extended["alerts"][0], topic, topic["stories"][0]):
+        obj["extra_field"] = {"revision": 2}
+    upstream.body = json.dumps(extended).encode()
+
+    monkeypatch.setenv("TODO_V2_BRIEFING_URL", BASE)
+    client = TestClient(create_app())
+    fresh = client.get(briefing.PATH).json()
+    assert fresh["status"] == "ok"
+    assert fresh["payload"] == digest
+    upstream.code = 500
+    cached = client.get(briefing.PATH).json()
+    assert cached["status"] == "stale-cache"
+    assert cached["payload"] == digest
 
 
 @pytest.mark.parametrize("suffix", ["/other", "?path=other", "#fragment"])
