@@ -298,3 +298,22 @@ with today in America/Detroit independently of when the snapshot was fetched.
 Each topic's `truncated` flag means more than six stories were available in that
 topic. The separate, optional `topics_truncated` flag means additional topics
 were omitted after the first eight. An absent flag means false.
+
+## Production stack and cutover verification
+
+Paste `portainer-stack.yml` into the stack editor. Set `TODO_V2_IMAGE` to
+`ghcr.io/dev7117/todo:v2-sha-<published-short-sha>`. Supply the existing
+connector bearer through `API_TOKEN`. Set `TODO_V2_DATA_DIR` to a dedicated
+v2 parent directory and `TODO_V2_LEGACY_DIR` to the separate, existing v1
+data directory. The init service creates the `data` child for v2. The app
+mounts v1 read-only and listens on host port 7670. Briefing and Agents use
+the optional environment settings documented above.
+
+From this directory, with the v2 development dependencies installed, set
+`TODO_V2_VERIFY_URL` to the service origin and provide `API_TOKEN` through the
+environment. Run `.venv/bin/python scripts/verify.py`. To check imported totals,
+set any of `TODO_V2_EXPECT_PROJECTS`, `TODO_V2_EXPECT_TASKS` and
+`TODO_V2_EXPECT_IDEAS` to their expected counts. A zero exit requires healthy
+metadata, all three lists, anonymous MCP rejection, authenticated tool discovery
+and a JSON bar response. For streamable HTTP, the verifier initializes a session
+and lists tools. It never invokes a tool.
