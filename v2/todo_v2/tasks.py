@@ -68,7 +68,11 @@ def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
     api = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
     def get(conn, task_id: int) -> dict:
-        row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        # This projection also defines the task snapshot recorded in create history.
+        row = conn.execute("""
+            SELECT id, title, notes, status, parent_id, created_at, updated_at,
+                   completed_at, project_id, today_on FROM tasks WHERE id = ?
+        """, (task_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "Task not found")
         return {**dict(row), "is_today": row["today_on"] == local_date()}
