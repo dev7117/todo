@@ -135,7 +135,7 @@ def test_project_tokens_ideas_and_focus_precedence(client):
     fern, other = project(client), project(client, "Paper Kites")
     task = add(client, "File #unknown #FERN_shelf ^fri !3 @helper @p",
                project_id=other, area="work")
-    assert (task["title"], task["status"], task["project"]) == ("File #unknown", "todo", "Fern Shelf")
+    assert (task["title"], task["status"], task["project"]) == ("File #unknown @helper", "todo", "Fern Shelf")
     plain = add(client, "Leave !unknown ^noday @work", project_id=fern)
     assert (plain["title"], plain["status"], plain["project"]) == ("Leave !unknown ^noday", "inbox", None)
     for text in ("Sketch a planter !idea", "Sketch a planter #fern-shelf !i"):
@@ -145,6 +145,11 @@ def test_project_tokens_ideas_and_focus_precedence(client):
         assert (saved["title"], saved["project_id"]) == ("Sketch a planter", fern)
     assert len(client.get("/api/tasks").json()) == 2
     assert not bar(client)["tasks"]
+
+
+def test_unknown_mention_stays_in_title(client):
+    text = "email @bob about X"
+    assert add(client, text)["title"] == text
 
 
 @pytest.mark.parametrize("text", ["", " \t ", "!now #fern-shelf ^tomorrow !low"])

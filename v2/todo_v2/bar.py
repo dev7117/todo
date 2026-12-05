@@ -58,8 +58,6 @@ def capture(conn, body: Capture, day: str) -> dict:
             project = names[project_key(value)]
         elif prefix == "@" and value in {"w", "work", "p", "personal", "home"}:
             explicit_area = True
-        elif prefix == "@" and re.fullmatch(r"\w+(?:-\w+)*", value):
-            continue  # Recognize a person mention; v2 has no followers.
         elif prefix == "!" and value in {"t", "today"}:
             today = True
         elif prefix == "!" and value in {"now", "doing"}:
