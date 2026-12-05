@@ -49,49 +49,63 @@ class IdeaDetail(Idea):
     blocks: list[Block]
 
 
+def get(conn, idea_id):
+    row = conn.execute("SELECT * FROM ideas WHERE id = ?", (idea_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Idea not found")
+    return dict(row)
+
+
+def validate_project(conn, project_id):
+    if project_id is not None and conn.execute("SELECT 1 FROM projects WHERE id = ?", (project_id,)).fetchone() is None:
+        raise HTTPException(422, "Project not found")
+
+
+def read_ideas(db_path: Path, status: Status | None = None, project_id: int | None = None):
+    with closing(connect(db_path)) as conn:
+        clauses, params = [], []
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status)
+        if project_id is not None:
+            clauses.append("project_id = ?")
+            params.append(project_id)
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        return [dict(row) for row in conn.execute("SELECT * FROM ideas" + where + " ORDER BY id", params)]
+
+
+def insert_idea(db_path: Path, body: CreateIdea):
+    with closing(connect(db_path)) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        validate_project(conn, body.project_id)
+        stamp = now()
+        cursor = conn.execute(
+            "INSERT INTO ideas (title, summary, status, project_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (body.title, body.summary, body.status, body.project_id, stamp, stamp),
+        )
+        return get(conn, cursor.lastrowid)
+
+
+def read_idea(db_path: Path, idea_id: int):
+    with closing(connect(db_path)) as conn, conn:
+        conn.execute("BEGIN")
+        return {**get(conn, idea_id), "blocks": ordered(conn, "ideas", idea_id)}
+
+
 def router(db_path: Path) -> APIRouter:
     api = APIRouter(prefix="/api/ideas", tags=["ideas"])
 
-    def get(conn, idea_id):
-        row = conn.execute("SELECT * FROM ideas WHERE id = ?", (idea_id,)).fetchone()
-        if row is None:
-            raise HTTPException(404, "Idea not found")
-        return dict(row)
-
-    def validate_project(conn, project_id):
-        if project_id is not None and conn.execute("SELECT 1 FROM projects WHERE id = ?", (project_id,)).fetchone() is None:
-            raise HTTPException(422, "Project not found")
-
     @api.get("", response_model=list[Idea])
     def list_ideas(status: Status | None = None, project_id: int | None = None):
-        with closing(connect(db_path)) as conn:
-            clauses, params = [], []
-            if status is not None:
-                clauses.append("status = ?")
-                params.append(status)
-            if project_id is not None:
-                clauses.append("project_id = ?")
-                params.append(project_id)
-            where = " WHERE " + " AND ".join(clauses) if clauses else ""
-            return [dict(row) for row in conn.execute("SELECT * FROM ideas" + where + " ORDER BY id", params)]
+        return read_ideas(db_path, status, project_id)
 
     @api.post("", status_code=201, response_model=Idea)
     def create_idea(body: CreateIdea):
-        with closing(connect(db_path)) as conn, conn:
-            conn.execute("BEGIN IMMEDIATE")
-            validate_project(conn, body.project_id)
-            stamp = now()
-            cursor = conn.execute(
-                "INSERT INTO ideas (title, summary, status, project_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (body.title, body.summary, body.status, body.project_id, stamp, stamp),
-            )
-            return get(conn, cursor.lastrowid)
+        return insert_idea(db_path, body)
 
     @api.get("/{idea_id}", response_model=IdeaDetail)
     def get_idea(idea_id: int):
-        with closing(connect(db_path)) as conn, conn:
-            conn.execute("BEGIN")
-            return {**get(conn, idea_id), "blocks": ordered(conn, "ideas", idea_id)}
+        return read_idea(db_path, idea_id)
 
     @api.patch("/{idea_id}", response_model=Idea)
     def edit_idea(idea_id: int, body: EditIdea):

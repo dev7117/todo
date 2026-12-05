@@ -39,31 +39,43 @@ class Results(BaseModel):
     limit: int = RESULT_LIMIT
 
 
+_TASK_HITS = """
+SELECT 'task' AS kind, t.id, t.title, substr(t.notes, 1, 240) AS excerpt,
+       '/tasks/' || t.id AS url, tasks_fts.rank AS score
+FROM tasks_fts JOIN tasks t ON t.id = tasks_fts.rowid WHERE tasks_fts MATCH ?
+"""
+
+_OTHER_HITS = """
+SELECT 'idea', i.id, i.title, substr(i.summary, 1, 240), '/ideas/' || i.id, ideas_fts.rank
+FROM ideas_fts JOIN ideas i ON i.id = ideas_fts.rowid WHERE ideas_fts MATCH ?
+UNION ALL
+SELECT 'block', b.id, coalesce(t.title, i.title), substr(b.body, 1, 240),
+       CASE WHEN b.task_id IS NOT NULL THEN '/tasks/' || b.task_id ELSE '/ideas/' || b.idea_id END,
+       blocks_fts.rank
+FROM blocks_fts JOIN blocks b ON b.id = blocks_fts.rowid
+LEFT JOIN tasks t ON t.id = b.task_id LEFT JOIN ideas i ON i.id = b.idea_id
+WHERE blocks_fts MATCH ?
+"""
+
+
+def find(db_path: Path, query: str, *, tasks_only: bool = False) -> Results:
+    if not query.strip():
+        return Results(hits=[])
+    phrase = literal_query(query)
+    statement, params = _TASK_HITS, (phrase,)
+    if not tasks_only:
+        statement += " UNION ALL " + _OTHER_HITS
+        params = (phrase, phrase, phrase)
+    with closing(connect(db_path)) as conn:
+        rows = conn.execute(statement + " ORDER BY score, kind, id LIMIT ?", (*params, RESULT_LIMIT))
+        return Results(hits=[Hit(**dict(row)) for row in rows])
+
+
 def router(db_path: Path) -> APIRouter:
     api = APIRouter(prefix="/api", tags=["search"])
 
     @api.get("/search", response_model=Results)
     def search(q: str = Query(default="", max_length=500)):
-        if not q.strip():
-            return Results(hits=[])
-        # Source identifiers are constants. MATCH receives only the escaped phrase.
-        with closing(connect(db_path)) as conn:
-            rows = conn.execute("""
-                SELECT 'task' AS kind, t.id, t.title, substr(t.notes, 1, 240) AS excerpt,
-                       '/tasks/' || t.id AS url, tasks_fts.rank AS score
-                FROM tasks_fts JOIN tasks t ON t.id = tasks_fts.rowid WHERE tasks_fts MATCH ?
-                UNION ALL
-                SELECT 'idea', i.id, i.title, substr(i.summary, 1, 240), '/ideas/' || i.id, ideas_fts.rank
-                FROM ideas_fts JOIN ideas i ON i.id = ideas_fts.rowid WHERE ideas_fts MATCH ?
-                UNION ALL
-                SELECT 'block', b.id, coalesce(t.title, i.title), substr(b.body, 1, 240),
-                       CASE WHEN b.task_id IS NOT NULL THEN '/tasks/' || b.task_id ELSE '/ideas/' || b.idea_id END,
-                       blocks_fts.rank
-                FROM blocks_fts JOIN blocks b ON b.id = blocks_fts.rowid
-                LEFT JOIN tasks t ON t.id = b.task_id LEFT JOIN ideas i ON i.id = b.idea_id
-                WHERE blocks_fts MATCH ?
-                ORDER BY score, kind, id LIMIT ?
-            """, (literal_query(q),) * 3 + (RESULT_LIMIT,)).fetchall()
-            return Results(hits=[Hit(**dict(row)) for row in rows])
+        return find(db_path, q)
 
     return api

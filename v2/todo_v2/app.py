@@ -11,12 +11,15 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from mcp.server.streamable_http_manager import StreamableHTTPASGIApp
+from starlette.routing import Route
 
 from .db import connect
 
 from . import __version__, config, from_v1, tasks, migrate, projects, ideas, blocks, search
 from .briefing import Briefing
 from .agent_work import AgentWork
+from .mcp_server import McpEndpoint, build_server
 
 
 def create_app(cfg: config.Config | None = None, *, agent_work: AgentWork | None = None,
@@ -37,7 +40,12 @@ def create_app(cfg: config.Config | None = None, *, agent_work: AgentWork | None
         migrate.migrate(cfg.db_path)  # backs up first when anything is pending
         agents.start()
         try:
-            yield
+            if cfg.api_token:
+                server = build_server(cfg.db_path, local_date, agents)
+                async with server.session_manager.run():
+                    yield {"mcp_transport": StreamableHTTPASGIApp(server.session_manager)}
+            else:
+                yield
         finally:
             agents.close()
 
@@ -79,6 +87,7 @@ def create_app(cfg: config.Config | None = None, *, agent_work: AgentWork | None
     app.include_router(ideas.router(cfg.db_path))
     app.include_router(blocks.router(cfg.db_path))
     app.include_router(from_v1.router(cfg.v1_db_path))
+    app.router.routes.append(Route("/mcp", McpEndpoint(cfg.api_token), methods=["GET", "POST", "DELETE"]))
     _mount_frontend(app, cfg.frontend_dist)
     return app
 
@@ -89,7 +98,7 @@ def _mount_frontend(app: FastAPI, dist: Path) -> None:
 
     @app.get("/{full_path:path}", include_in_schema=False)
     def spa(full_path: str):
-        if full_path == "api" or full_path.startswith("api/"):
+        if full_path.split("/", 1)[0] in {"api", "mcp"}:
             return JSONResponse(status_code=404, content={"detail": "Not found"})
         file = (dist / full_path).resolve()
         if full_path and file.is_file() and dist.resolve() in file.parents:

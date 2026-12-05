@@ -83,22 +83,27 @@ def progress(conn, project_id: int) -> dict:
             "percent": 100 * row["done"] / row["total"] if row["total"] else 0}
 
 
+def get(conn, project_id):
+    row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Project not found")
+    return {**dict(row), "progress": progress(conn, project_id)}
+
+
+def read_projects(db_path: Path):
+    with closing(connect(db_path)) as conn, conn:
+        conn.execute("BEGIN")
+        return [get(conn, row["id"]) for row in conn.execute(
+            "SELECT id FROM projects ORDER BY status IN ('done', 'archived'), id"
+        )]
+
+
 def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
     api = APIRouter(prefix="/api/projects", tags=["projects"])
 
-    def get(conn, project_id):
-        row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
-        if row is None:
-            raise HTTPException(404, "Project not found")
-        return {**dict(row), "progress": progress(conn, project_id)}
-
     @api.get("", response_model=list[Project])
     def list_projects():
-        with closing(connect(db_path)) as conn, conn:
-            conn.execute("BEGIN")
-            return [get(conn, row["id"]) for row in conn.execute(
-                "SELECT id FROM projects ORDER BY status IN ('done', 'archived'), id"
-            )]
+        return read_projects(db_path)
 
     @api.post("", status_code=201, response_model=Project)
     def create_project(body: CreateProject):
