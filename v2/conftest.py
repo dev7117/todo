@@ -24,6 +24,7 @@ def offline_github(monkeypatch):
     for name in ("TOKEN", "REPOS", "API_BASE", "POLL_MINUTES"):
         monkeypatch.delenv(f"TODO_V2_GITHUB_{name}", raising=False)
 
+    monkeypatch.delenv("TODO_V2_BRIEFING_URL", raising=False)
     attempts = []
 
     def forbidden(*args, **kwargs):

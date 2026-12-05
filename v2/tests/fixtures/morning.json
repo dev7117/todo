@@ -1,0 +1,131 @@
+{
+  "schema": "briefing-morning/1",
+  "generated_at": "2026-12-05T12:00:00Z",
+  "edition": {
+    "date": "2026-12-05"
+  },
+  "sources": {
+    "expected": [
+      "Sage",
+      "Field Notes",
+      "Workshop Desk",
+      "Town Ledger"
+    ],
+    "received": [
+      "Sage",
+      "Field Notes",
+      "Workshop Desk",
+      "Town Ledger"
+    ],
+    "missing": [],
+    "invalid": []
+  },
+  "decisions": {
+    "feed": "received",
+    "items": [
+      {
+        "id": "decision-paper",
+        "key": "paper",
+        "title": "Approve the field guide paper sample",
+        "waiting_since": "2026-12-02",
+        "days_waiting": 3,
+        "link": null
+      },
+      {
+        "id": "decision-venue",
+        "key": "venue",
+        "title": "Choose the winter workshop venue",
+        "waiting_since": "2026-11-28",
+        "days_waiting": 7,
+        "link": null
+      },
+      {
+        "id": "decision-map",
+        "key": "map",
+        "title": "Sign off on the revised trail map",
+        "waiting_since": "2026-12-04",
+        "days_waiting": 1,
+        "link": null
+      }
+    ],
+    "truncated": false
+  },
+  "alerts": [
+    {
+      "topic": "Workshops",
+      "id": "kiln",
+      "title": "Kiln maintenance moves the firing window",
+      "summary": "The ceramics studio moved its firing slot to Thursday. Finished pieces can be collected on Friday.",
+      "sources": [
+        "Workshop Desk",
+        "Town Ledger"
+      ],
+      "link": "https://briefing.example.invalid/kiln",
+      "read": false,
+      "saved": true
+    },
+    {
+      "topic": "Outdoors",
+      "id": "bridge",
+      "title": "Footbridge inspection shifts the creek walk",
+      "summary": "The east loop stays open while the bridge decking is checked. Walk leaders will meet at the orchard gate.",
+      "sources": [
+        "Field Notes"
+      ],
+      "link": null,
+      "read": false,
+      "saved": false
+    }
+  ],
+  "alerts_truncated": false,
+  "topics": [
+    {
+      "topic": "field",
+      "label": "Field notes",
+      "stories": [
+        {
+          "id": "survey",
+          "title": "Orchard survey adds three nesting sites",
+          "summary": "The winter survey now includes the hedgerow and two newly mapped nesting boxes.",
+          "sources": [
+            "Field Notes",
+            "Town Ledger"
+          ],
+          "link": "https://briefing.example.invalid/survey",
+          "read": true,
+          "saved": false
+        },
+        {
+          "id": "seed",
+          "title": "Seed library opens its winter exchange",
+          "summary": "Gardeners can bring labeled seed packets to the library on Saturday morning.",
+          "sources": [
+            "Town Ledger"
+          ],
+          "link": null,
+          "read": false,
+          "saved": false
+        }
+      ],
+      "truncated": false
+    },
+    {
+      "topic": "studio",
+      "label": "In the workshop",
+      "stories": [
+        {
+          "id": "press",
+          "title": "Printmakers finish the first field guide proofs",
+          "summary": "Two paper stocks are ready for the binding trial. The next run tests fold alignment.",
+          "sources": [
+            "Workshop Desk"
+          ],
+          "link": "https://briefing.example.invalid/press",
+          "read": false,
+          "saved": true
+        }
+      ],
+      "truncated": false
+    }
+  ]
+}
