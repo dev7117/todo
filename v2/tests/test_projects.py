@@ -177,7 +177,7 @@ def test_only_ui_rest_can_complete_projects(cfg):
                          "/api/ideas", "/api/ideas/{idea_id}",
                          "/api/tasks/{task_id}/blocks", "/api/ideas/{idea_id}/blocks",
                          "/api/tasks/{task_id}/blocks/order", "/api/ideas/{idea_id}/blocks/order",
-                         "/api/blocks/{block_id}",
+                         "/api/blocks/{block_id}", "/api/briefing/morning",
                          "/api/agent-work", "/api/agent-work/refresh"}
     assert not any("mcp" in route.path.lower() for route in routes)
     assert {(route.path, method) for route in routes if "agent" in route.path.lower()

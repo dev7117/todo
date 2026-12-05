@@ -116,5 +116,5 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Run keyboard tests
+      - name: Run v2 Playwright tests
         run: npm test

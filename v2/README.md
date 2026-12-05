@@ -275,3 +275,24 @@ Markdown rendering limits preview input to **100,000 characters** and appends a
 truncation notice. Stored text remains intact and editable. Link labels, including
 quotes and HTML, are escaped independently of URL validation. The existing XSS
 coverage remains in place; no new dependencies are required.
+
+## Morning
+
+Open **Morning** in the navigation or visit `/morning` to see decisions awaiting
+your response, today's active tasks, then Briefing alerts and stories. The task
+rows support the same editing and keyboard shortcuts as Today. Briefing read
+and saved indicators reflect the edition as received.
+
+At v2 cutover, the optional server setting
+`TODO_V2_BRIEFING_URL=https://briefing.example.invalid` supplies the Briefing
+origin. Leave it unset on preview. Without it, Morning makes no outbound
+request and still displays Today. The browser requests Todo's
+`GET /api/briefing/morning`. The server reads the same fixed path from Briefing
+with a three-second timeout and redirects disabled. A valid
+`briefing-morning/1` response replaces the in-memory snapshot. A failed read
+returns the last good copy with its fetch time and age in seconds when available.
+Restarting Todo clears the cache. The page compares the edition's calendar date
+with today in America/Detroit independently of when the snapshot was fetched.
+Each topic's `truncated` flag means more than six stories were available in that
+topic. The separate, optional `topics_truncated` flag means additional topics
+were omitted after the first eight. An absent flag means false.

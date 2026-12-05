@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from .db import connect
 
 from . import __version__, config, from_v1, tasks, migrate, projects, ideas, blocks, search
+from .briefing import Briefing
 from .agent_work import AgentWork
 
 
@@ -22,6 +23,7 @@ def create_app(cfg: config.Config | None = None, *, agent_work: AgentWork | None
                clock: Callable[[], datetime] | None = None) -> FastAPI:
     cfg = cfg or config.load()
     agents = agent_work or AgentWork(cfg)
+    briefing = Briefing(cfg.briefing_url)
     zone = ZoneInfo(cfg.timezone)
     clock = clock or (lambda: datetime.now(timezone.utc))
 
@@ -57,6 +59,10 @@ def create_app(cfg: config.Config | None = None, *, agent_work: AgentWork | None
         return JSONResponse(
             {"ok": True, "version": __version__, "commit": cfg.commit, "schema_version": schema, "github": agents.health()}
         )
+
+    @app.get("/api/briefing/morning")
+    def morning() -> JSONResponse:
+        return JSONResponse(briefing.payload(), headers={"Cache-Control": "no-store"})
 
     @app.get("/api/agent-work")
     def agent_work_payload() -> dict:

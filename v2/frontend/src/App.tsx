@@ -6,6 +6,7 @@ import ProjectPage from "./pages/ProjectPage";
 import IdeasPage from "./pages/IdeasPage";
 import IdeaPage from "./pages/IdeaPage";
 import SearchPage from "./pages/SearchPage";
+import MorningPage from "./pages/MorningPage";
 import HomePage from "./pages/HomePage";
 import { AccentMenu, ThemeSwitch } from "./components/ThemeControls";
 
@@ -83,9 +84,11 @@ export default function App() {
             <span>Todo</span>
             <span className="tag">v2</span>
           </a>
-          <nav aria-label="Main navigation" className="order-last flex w-full items-center gap-1 sm:order-none sm:w-auto">
+          <nav aria-label="Main navigation" className="order-last flex w-full flex-wrap items-center gap-1 sm:order-none sm:w-auto">
             <a href="/" onClick={(event) => navigate(event, "/")} aria-current={pathname === "/" ? "page" : undefined}
               className={`btn btn-sm ${pathname === "/" ? "btn-ghost" : "btn-quiet"}`}>Home</a>
+            <a href="/morning" onClick={(event) => navigate(event, "/morning")} aria-current={pathname === "/morning" ? "page" : undefined}
+              className={`btn btn-sm ${pathname === "/morning" ? "btn-ghost" : "btn-quiet"}`}>Morning</a>
             <a href="/today" onClick={(event) => navigate(event, "/today")} aria-current={pathname === "/today" ? "page" : undefined}
               className={`btn btn-sm ${pathname === "/today" ? "btn-ghost" : "btn-quiet"}`}>Today</a>
             <a href="/projects" onClick={(event) => navigate(event, "/projects")} aria-current={pathname.startsWith("/projects") ? "page" : undefined}
@@ -116,6 +119,7 @@ export default function App() {
       }}>
         {pathname === "/search" ? <SearchPage key={path} query={new URLSearchParams(path.split("?")[1]).get("q") ?? ""} />
           : pathname === "/today" ? <HomePage key="today" today onFilter={navigateTo} />
+          : pathname === "/morning" ? <MorningPage />
           : task ? <HomePage key={pathname} taskId={Number(task[1])} />
           : pathname === "/agents" ? <AgentsPage work={work} />
           : idea ? <IdeaPage key={idea[1]} id={Number(idea[1])} />
