@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { composing } from "../lib/taskKeyboard";
 import { Check, Monitor, Moon, Sun } from "lucide-react";
 import { ACCENT_PRESETS, type ThemeMode, useTheme } from "../theme";
 
@@ -39,11 +40,22 @@ export function AccentMenu() {
 
   useEffect(() => {
     if (!open) return;
+    const trigger = root.current?.querySelector("button");
+    const options = Array.from(root.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? []);
+    (options.find((option) => option.getAttribute("aria-checked") === "true") ?? options[0])?.focus();
     const onPointer = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (composing(e)) return;
+      if (e.key === "Escape") {
+        e.preventDefault(); setOpen(false); trigger?.focus();
+      } else if (e.key === "Tab" || e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const step = e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey) ? -1 : 1;
+        const index = options.indexOf(document.activeElement as HTMLButtonElement);
+        options[(index + step + options.length) % options.length]?.focus();
+      }
     };
     document.addEventListener("pointerdown", onPointer);
     document.addEventListener("keydown", onKey);
@@ -79,6 +91,7 @@ export function AccentMenu() {
                 aria-checked={selected}
                 className="flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2 text-left text-[0.8125rem] font-medium hover:bg-fg/[0.06]"
                 onClick={() => {
+                  root.current?.querySelector("button")?.focus();
                   setAccent(preset.value);
                   setOpen(false);
                 }}

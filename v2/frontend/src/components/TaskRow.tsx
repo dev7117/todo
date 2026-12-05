@@ -1,8 +1,13 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { composing, useKeyboardRow } from "../lib/taskKeyboard";
 import BlocksEditor from "./BlocksEditor";
 import type { Block } from "../lib/blocks";
 import type { Project } from "../lib/projects";
 import { canParent, type HistoryEntry, request, statuses, type Status, type Task } from "../lib/tasks";
+
+const glyphs: Record<Status, string> = {
+  inbox: "▣", todo: "○", in_progress: "◐", waiting: "◷", done: "●", cancelled: "⊘",
+};
 
 function historyValue(entry: HistoryEntry, value: string | null) {
   if (entry.field === "blocks") {
@@ -32,7 +37,13 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
   const [history, setHistory] = useState<HistoryEntry[] | null>(null);
   const [historyError, setHistoryError] = useState("");
   const [historyRetry, setHistoryRetry] = useState(0);
-  const editButton = useRef<HTMLButtonElement>(null);
+  const [selected, setSelected] = useState(false);
+  const titleInput = useRef<HTMLInputElement>(null);
+  const blocksButton = useRef<HTMLButtonElement>(null);
+  const editButton = useKeyboardRow({
+    task, selected, select: setSelected, edit: openEditor,
+    blocks: () => { setShowBlocks(true); blocksButton.current?.focus(); },
+  });
   const subtaskInput = useRef<HTMLInputElement>(null);
   const parent = tasks.find((candidate) => candidate.id === task.parent_id);
 
@@ -47,9 +58,17 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
     return () => { live = false; };
   }, [editing, task.id, task.updated_at, historyRetry]);
 
+  function openEditor(subtask = false) {
+    if (!editing) {
+      setTitle(task.title); setNotes(task.notes); setParentId(task.parent_id?.toString() ?? "");
+      setError(""); setEditing(true);
+      if (subtask) requestAnimationFrame(() => subtaskInput.current?.focus());
+    } else (subtask ? subtaskInput : titleInput).current?.focus();
+  }
+
   function closeEditor() {
+    editButton.current?.focus();
     setEditing(false);
-    requestAnimationFrame(() => editButton.current?.focus());
   }
 
   async function change(body: object) {
@@ -82,19 +101,27 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
   }
 
   return (
-    <li className="border-b border-edge last:border-b-0" style={{ paddingLeft: Math.min(depth, 4) * 16 }}>
+    <li data-task-id={task.id} className={`keyboard-row border-b border-edge last:border-b-0 ${selected ? "bg-accent/10" : ""}`} style={{ paddingLeft: Math.min(depth, 4) * 16 }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || composing(event.nativeEvent) || busy || event.target instanceof HTMLSelectElement) return;
+        if (editing) closeEditor();
+        else if (showBlocks) { blocksButton.current?.focus(); setShowBlocks(false); }
+        else return;
+        event.stopPropagation();
+      }}>
       <div className="flex flex-wrap items-start gap-3 p-4">
         <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 cursor-pointer"
           aria-label={`${task.status === "cancelled" ? "Cancelled" : task.status === "done" ? "Reopen" : "Complete"} ${task.title}`}
           checked={task.status === "done"} disabled={busy || editing || task.status === "cancelled"}
           onChange={() => void change({ status: task.status === "done" ? "todo" : "done" })} />
         <button ref={editButton} type="button" className="min-w-0 flex-1 text-left [overflow-wrap:anywhere]"
-          aria-label={`Edit ${task.title}`} aria-expanded={editing} disabled={busy}
+          aria-label={`Edit ${task.title}${selected ? ", selected" : ""}`} aria-describedby={`task-status-${task.id}`} aria-expanded={editing} disabled={busy}
           onClick={() => {
             if (editing) { closeEditor(); return; }
-            setTitle(task.title); setNotes(task.notes); setParentId(task.parent_id?.toString() ?? "");
-            setError(""); setEditing(true);
+            openEditor();
           }}>
+          <span className="mr-2 text-muted"><span aria-hidden="true">{glyphs[task.status]}</span><span id={`task-status-${task.id}`} className="sr-only">Status: {statuses[task.status]}. </span></span>
+          {selected && <span className="tag tag-accent mr-2">Selected</span>}
           <span className={task.status === "done" || task.status === "cancelled" ? "text-muted line-through" : "font-medium"}>
             {task.title}
           </span>
@@ -121,20 +148,18 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
           onClick={() => void change({ today: !task.is_today })}>
           {task.is_today ? "On Today" : "Add to Today"}
         </button>
-        <button className="btn btn-quiet btn-sm" aria-expanded={showBlocks} onClick={() => setShowBlocks(!showBlocks)}>
+        <button ref={blocksButton} className="btn btn-quiet btn-sm" aria-expanded={showBlocks} onClick={() => setShowBlocks(!showBlocks)}>
           {showBlocks ? "Hide notes & checklist" : "Notes & checklist"}
         </button>
       </div>
       {showBlocks && <div className="px-4 pb-5"><BlocksEditor owner="tasks" id={task.id}
         onChange={() => setHistoryRetry((value) => value + 1)} /></div>}
       {editing && (
-        <div className="space-y-4 px-4 pb-4" onKeyDown={(event) => {
-          if (event.key === "Escape" && !busy) { event.stopPropagation(); closeEditor(); }
-        }}>
+        <div className="space-y-4 px-4 pb-4">
           <form className="space-y-3" onSubmit={save}>
             <label className="block">
               <span className="eyebrow mb-1 block">Title</span>
-              <input autoFocus required className="field w-full" value={title} disabled={busy}
+              <input ref={titleInput} autoFocus required className="field w-full" value={title} disabled={busy}
                 onChange={(event) => setTitle(event.target.value)} />
             </label>
             <label className="block">

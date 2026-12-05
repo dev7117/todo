@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api, type Idea, ideaStatuses } from "../lib/ideas";
+import { useTaskList } from "../lib/taskKeyboard";
 import TaskRow from "../components/TaskRow";
 import ProjectProgress from "../components/ProjectProgress";
 import { type Project, type ProjectDetail, type ProjectStatus, projectRequest, projectStatuses } from "../lib/projects";
@@ -28,6 +29,7 @@ export default function ProjectPage({ id }: { id: number }) {
     } catch (error) { setError((error as Error).message); }
   }
   useEffect(() => { void load(); }, [id]);
+  useTaskList(projects, load);
   async function save(body: object) {
     setBusy(true); setError("");
     try {
