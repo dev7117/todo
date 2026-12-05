@@ -1,4 +1,5 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type FormEvent, useEffect, useRef, useState } from "react";
+import { ChevronDown, NotebookPen, Sun } from "lucide-react";
 import { composing, useKeyboardRow } from "../lib/taskKeyboard";
 import BlocksEditor from "./BlocksEditor";
 import type { Block } from "../lib/blocks";
@@ -47,6 +48,8 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
   });
   const subtaskInput = useRef<HTMLInputElement>(null);
   const parent = tasks.find((candidate) => candidate.id === task.parent_id);
+
+  const projectName = projects.find((project) => project.id === task.project_id)?.title ?? "No project";
 
   useEffect(() => {
     if (!editing) return;
@@ -102,7 +105,7 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
   }
 
   return (
-    <li data-task-id={task.id} className={`keyboard-row border-b border-edge last:border-b-0 ${selected ? "bg-accent/10" : ""}`} style={{ paddingLeft: Math.min(depth, 4) * 16 }}
+    <li data-task-id={task.id} data-selected={selected || undefined} className="keyboard-row border-b border-edge last:border-b-0"
       onKeyDown={(event) => {
         if (event.key !== "Escape" || composing(event.nativeEvent) || busy || event.target instanceof HTMLSelectElement) return;
         if (editing) closeEditor();
@@ -110,48 +113,57 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
         else return;
         event.stopPropagation();
       }}>
-      <div className="flex flex-wrap items-start gap-3 p-4">
-        <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 cursor-pointer"
-          aria-label={`${task.status === "cancelled" ? "Cancelled" : task.status === "done" ? "Reopen" : "Complete"} ${task.title}`}
-          checked={task.status === "done"} disabled={busy || editing || task.status === "cancelled"}
-          onChange={() => void change({ status: task.status === "done" ? "todo" : "done" })} />
-        <button ref={editButton} type="button" className="min-w-0 flex-1 text-left [overflow-wrap:anywhere]"
-          aria-label={`Edit ${task.title}${selected ? ", selected" : ""}`} aria-describedby={`task-status-${task.id}`} aria-expanded={editing} disabled={busy}
-          onClick={() => {
-            if (editing) { closeEditor(); return; }
-            openEditor();
-          }}>
-          <span className="mr-2 text-muted"><span aria-hidden="true">{glyphs[task.status]}</span><span id={`task-status-${task.id}`} className="sr-only">Status: {statuses[task.status]}. </span></span>
-          {selected && <span className="tag tag-accent mr-2">Selected</span>}
-          <span className={task.status === "done" || task.status === "cancelled" ? "text-muted line-through" : "font-medium"}>
-            {task.title}
-          </span>
-          {parent && <span className="mt-1 block text-xs text-muted">Subtask of {parent.title}</span>}
-          {task.notes && !editing && <span className="mt-1 block whitespace-pre-wrap text-sm text-muted">{task.notes}</span>}
-        </button>
-        <select aria-label={`Status for ${task.title}`} className="field field-sm max-w-full" value={task.status}
-          disabled={busy || editing} onChange={(event) => void change({ status: event.target.value })}>
-          {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-      </div>
-      <div className="flex min-w-0 items-center gap-2 px-4 pb-3">
-        <label htmlFor={`project-${task.id}`} className="eyebrow shrink-0">Project</label>
-        <select id={`project-${task.id}`} aria-label={`Project for ${task.title}`}
-          className="field field-sm min-w-0 max-w-full flex-1 sm:max-w-xs" value={task.project_id ?? ""}
-          disabled={busy || editing} onChange={(event) => void change({ project_id: event.target.value ? Number(event.target.value) : null })}>
-          <option value="">No project</option>
-          {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
-        </select>
-      </div>
-      <div className="flex flex-wrap gap-2 px-4 pb-3">
-        <button className={`btn btn-sm ${task.is_today ? "btn-ghost" : "btn-quiet"}`}
-          aria-label={`Today for ${task.title}`} aria-pressed={task.is_today} disabled={busy}
-          onClick={() => void change({ today: !task.is_today })}>
-          {task.is_today ? "On Today" : "Add to Today"}
-        </button>
-        <button autoFocus={detailFocus === "blocks"} ref={blocksButton} className="btn btn-quiet btn-sm" aria-expanded={showBlocks} onClick={() => setShowBlocks(!showBlocks)}>
-          {showBlocks ? "Hide notes & checklist" : "Notes & checklist"}
-        </button>
+      <div className="task-summary">
+        <div className="flex min-w-0 items-start gap-2 sm:ps-[var(--indent)]" style={{ "--indent": `${Math.min(depth, 4) * 12}px` } as CSSProperties}>
+          <input type="checkbox" className="h-11 w-4 shrink-0 cursor-pointer sm:mt-1 sm:h-4"
+            aria-label={`${task.status === "cancelled" ? "Cancelled" : task.status === "done" ? "Reopen" : "Complete"} ${task.title}`}
+            checked={task.status === "done"} disabled={busy || editing || task.status === "cancelled"}
+            onChange={() => void change({ status: task.status === "done" ? "todo" : "done" })} />
+          <button ref={editButton} type="button" className="task-edit grid min-h-11 min-w-0 flex-1 grid-cols-[12px_minmax(0,1fr)] content-center items-baseline gap-1.5 self-center py-1 text-left sm:min-h-6 sm:py-0"
+            aria-label={`Edit ${task.title}`} aria-describedby={`task-status-${task.id}`} aria-expanded={editing} disabled={busy}
+            onClick={() => {
+              if (editing) { closeEditor(); return; }
+              openEditor();
+            }}>
+            <span aria-hidden="true" className="text-muted">{glyphs[task.status]}</span>
+            <span className="[overflow-wrap:anywhere]">
+              <span id={`task-status-${task.id}`} className="sr-only">Status: {statuses[task.status]}. {selected && "Selected"}</span>
+              {selected && <span className="tag tag-accent mr-2 text-xs">Selected</span>}
+              <span className={task.status === "done" || task.status === "cancelled" ? "text-muted line-through" : "font-medium"}>
+                {task.title}
+              </span>
+              {parent && <span className="block text-xs text-muted">Subtask of {parent.title}</span>}
+              {task.notes && !editing && <span className="block whitespace-pre-wrap text-sm text-muted">{task.notes}</span>}
+            </span>
+          </button>
+        </div>
+        <div className="task-meta">
+          <div className={`relative min-w-0 rounded-md ${task.project_id === null ? "" : "task-chip text-fg"}`}>
+            <select aria-label={`Project for ${task.title}`} title={projectName}
+              className="task-picker" value={task.project_id ?? ""}
+              disabled={busy || editing} onChange={(event) => void change({ project_id: event.target.value ? Number(event.target.value) : null })}>
+              <option value="">No project</option>
+              {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
+            </select>
+            <ChevronDown className="task-chevron" size={12} aria-hidden="true" />
+          </div>
+          <div className="task-chip relative min-w-0 rounded-full">
+            <select aria-label={`Status for ${task.title}`} className="task-picker" value={task.status}
+              disabled={busy || editing} onChange={(event) => void change({ status: event.target.value })}>
+              {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            <ChevronDown className="task-chevron" size={12} aria-hidden="true" />
+          </div>
+          <button className="flex items-center justify-center gap-1 aria-pressed:text-accent"
+            aria-label={`Today for ${task.title}`} aria-pressed={task.is_today} disabled={busy}
+            onClick={() => void change({ today: !task.is_today })}>
+            <Sun size={14} aria-hidden="true" />Today
+          </button>
+          <button autoFocus={detailFocus === "blocks"} ref={blocksButton} className="flex items-center justify-center gap-1"
+            aria-label="Notes & checklist" title="Notes & checklist" aria-expanded={showBlocks} onClick={() => setShowBlocks(!showBlocks)}>
+            <NotebookPen size={14} aria-hidden="true" /><span className="hidden sm:inline">Notes</span>
+          </button>
+        </div>
       </div>
       {showBlocks && <div className="px-4 pb-5"><BlocksEditor owner="tasks" id={task.id}
         onChange={() => setHistoryRetry((value) => value + 1)} /></div>}
