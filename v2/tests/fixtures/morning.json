@@ -78,6 +78,7 @@
     }
   ],
   "alerts_truncated": false,
+  "topics_truncated": false,
   "topics": [
     {
       "topic": "field",

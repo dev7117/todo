@@ -68,13 +68,55 @@ test("cached edition, stale date, source receipts and truncation are independent
   payload.edition.date = "2026-12-04";
   Object.assign(payload.sources, { missing: ["Weather Desk"], invalid: ["Night Watch"] });
   payload.decisions.truncated = payload.alerts_truncated = payload.topics[0].truncated = true;
+  payload.topics_truncated = true;
   await open(page, { status: "stale-cache", age: 185, payload });
   for (const content of [/last good copy, fetched 3 minutes ago/, /Stale edition · 2026-12-04/,
     "Missing sources: Weather Desk", "Invalid sources: Night Watch", fixture.alerts[0].title]) {
     await expect(page.getByText(content)).toBeVisible();
   }
-  await expect(page.getByText("More not shown.")).toHaveCount(3);
+  await expect(page.getByText("More not shown.", { exact: true })).toHaveCount(4);
+  await expect(page.getByRole("region", { name: "Field notes" }).getByText("More not shown.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Topics · More not shown.", { exact: true })).toBeVisible();
 });
+
+test("only the topic grid is truncated", async ({ page }) => {
+  await open(page, { status: "ok", payload: { ...fixture, topics_truncated: true } });
+  await expect(page.getByText("More not shown.", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Topics · More not shown.", { exact: true })).toBeVisible();
+});
+
+test("a failed Todo refresh keeps the previous Briefing snapshot", async ({ page }) => {
+  await open(page, { status: "ok", payload: fixture });
+  const story = page.getByText(fixture.topics[0].stories[0].title, { exact: true });
+  await expect(story).toBeVisible();
+  await page.route("**/api/briefing/morning", route => route.fulfill({ status: 503 }), { times: 1 });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const notice = page.getByText("Couldn’t refresh Briefing. Showing the previous snapshot.");
+  await expect(notice).toBeVisible();
+  await expect(story).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(notice).toHaveCount(0);
+});
+
+test("quick add schedules the new task for Today", async ({ page }) => {
+  await open(page, { status: "ok", payload: fixture });
+  await page.keyboard.press("c");
+  await page.getByRole("textbox", { name: "Task title" }).fill("Order binding samples");
+  const posted = page.waitForRequest(req => new URL(req.url()).pathname === "/api/tasks" && req.method() === "POST");
+  await page.getByRole("button", { name: "Add task" }).click();
+  expect((await posted).postDataJSON()).toEqual({ title: "Order binding samples", today: true });
+});
+
+for (const flag of [false, undefined]) {
+  test(`a truncated last topic with topics_truncated ${flag === undefined ? "absent" : "false"}`, async ({ page }) => {
+    const payload = structuredClone(fixture);
+    payload.topics.at(-1).truncated = true;
+    payload.topics_truncated = flag;
+    await open(page, { status: "ok", payload });
+    await expect(page.getByRole("region", { name: "In the workshop" }).getByText("More not shown.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Topics · More not shown.", { exact: true })).toHaveCount(0);
+  });
+}
 
 for (const feed of ["missing", "not_expected"]) {
   test("Sage feed " + feed + " and optional alerts", async ({ page }) => {

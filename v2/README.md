@@ -293,3 +293,6 @@ with a three-second timeout and redirects disabled. A valid
 returns the last good copy with its fetch time and age in seconds when available.
 Restarting Todo clears the cache. The page compares the edition's calendar date
 with today in America/Detroit independently of when the snapshot was fetched.
+Each topic's `truncated` flag means more than six stories were available in that
+topic. The separate, optional `topics_truncated` flag means additional topics
+were omitted after the first eight. An absent flag means false.

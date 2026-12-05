@@ -12,6 +12,7 @@ interface Digest {
   alerts?: Alert[];
   alerts_truncated?: boolean;
   topics: { topic: string; label?: string | null; stories: Story[]; truncated: boolean }[];
+  topics_truncated?: boolean;
 }
 interface Snapshot {
   status: "ok" | "unconfigured" | "unavailable" | "stale-cache";
@@ -71,11 +72,14 @@ function Edition({ digest }: { digest: Digest }) {
         {digest.alerts_truncated && more}
       </section>}
       <div className="mt-5 grid gap-5 sm:grid-cols-2">{digest.topics.map(topic =>
-        <section key={topic.topic}>
+        <section key={topic.topic} aria-label={topic.label ?? topic.topic}>
           <h3 className="mb-2 font-semibold">{topic.label ?? topic.topic}</h3>
           <StoryList stories={topic.stories} />
           {topic.truncated && more}
         </section>)}</div>
+      {digest.topics_truncated && <p className="mt-4 border-t border-edge pt-3 text-sm text-muted">
+        <span className="font-medium">Topics</span> · <span>More not shown.</span>
+      </p>}
       {!digest.alerts?.length && !digest.topics.length && <p className="text-muted">No stories in this edition.</p>}
     </>}
   </section>;
@@ -98,6 +102,7 @@ function ageLabel(seconds: number) {
 
 export default function MorningPage() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
   useEffect(() => {
     let controller: AbortController;
     async function load() {
@@ -107,9 +112,12 @@ export default function MorningPage() {
         const response = await fetch("/api/briefing/morning", { signal: current.signal });
         if (!response.ok) throw new Error();
         const data: Snapshot = await response.json();
-        if (!current.signal.aborted) setSnapshot(data);
+        if (!current.signal.aborted) {
+          setSnapshot(data);
+          setRefreshFailed(false);
+        }
       } catch {
-        if (!current.signal.aborted) setSnapshot({ status: "unavailable", payload: null, age: null });
+        if (!current.signal.aborted) setRefreshFailed(true);
       }
     }
     void load();
@@ -119,6 +127,9 @@ export default function MorningPage() {
   const digest = snapshot?.payload;
   return <div className="mx-auto max-w-4xl space-y-7 [overflow-wrap:anywhere]">
     <header><h1 className="page-title">Morning</h1></header>
+    {refreshFailed && digest && <p role="status" className="well border-l-4 border-l-accent p-3">
+      Couldn’t refresh Briefing. Showing the previous snapshot.
+    </p>}
     {snapshot?.status === "stale-cache" && <p role="status" className="well border-l-4 border-l-accent p-3">
       Briefing unavailable. Showing the last good copy, fetched {ageLabel(snapshot.age ?? 0)} ago.
     </p>}
@@ -128,7 +139,7 @@ export default function MorningPage() {
     {digest && <Decisions decisions={digest.decisions} />}
     <MorningToday />
     {digest ? <Edition digest={digest} /> : <p role="status" className="text-sm text-muted">
-      {!snapshot ? "Loading Briefing…" : snapshot.status === "unconfigured" ? "Briefing not configured." : "Briefing unavailable. No cached copy yet."}
+      {!snapshot && !refreshFailed ? "Loading Briefing…" : snapshot?.status === "unconfigured" ? "Briefing not configured." : "Briefing unavailable. No cached copy yet."}
     </p>}
   </div>;
 }

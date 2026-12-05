@@ -95,6 +95,9 @@ def test_last_good_on_error_and_recovery(upstream, digest, code, caplog):
     ("schema", "other/2"), ("edition", {"date": "yesterday"}), ("decisions", {}),
     ("topics", [{"topic": "garden", "stories": [None]}]), ("sources", {"missing": None}),
     ("alerts", [{"id": "incomplete"}]), ("alerts_truncated", "false"),
+    ("topics_truncated", "true"), ("topics_truncated", None),
+    ("edition", {"date": "2026-12-05", "replayed": False}),
+    ("edition", {"date": "2026-12-05", "ingested_at": "2026-12-05T12:00:00Z"}),
 ])
 def test_invalid_payload_preserves_cache(upstream, digest, field, value, caplog):
     caplog.set_level(logging.DEBUG)
@@ -116,9 +119,33 @@ def test_invalid_origin_makes_no_request(upstream, suffix):
 def test_no_edition_and_optional_fields(upstream, digest):
     digest.update(edition=None, sources=dict(expected=[], received=[], invalid=[], missing=[]),
                   decisions=dict(feed="not_expected", items=[], truncated=False), topics=[])
-    del digest["alerts"], digest["alerts_truncated"]
+    del digest["alerts"], digest["alerts_truncated"], digest["topics_truncated"]
     upstream.body = json.dumps(digest).encode()
     assert briefing.Briefing(BASE).payload()["payload"] == digest
+
+
+@pytest.mark.parametrize("flag", [True, False, None], ids=["dropped", "complete", "absent"])
+def test_topics_truncated(upstream, digest, flag):
+    if flag is None:
+        del digest["topics_truncated"]
+    else:
+        digest["topics_truncated"] = flag
+    upstream.body = json.dumps(digest).encode()
+    result = briefing.Briefing(BASE).payload()
+    assert result["status"] == "ok"
+    assert result["payload"] == digest
+    assert briefing.Morning.model_validate_json(upstream.body, strict=True).topics_truncated is (flag is True)
+
+
+def test_oversize_response_preserves_last_good_snapshot(upstream, digest):
+    reader = briefing.Briefing(BASE, clock=lambda: 100)
+    good = reader.payload()
+    assert good["status"] == "ok"
+    # A different, valid edition padded with legal JSON whitespace isolates the size limit.
+    body = json.dumps({**digest, "topics": []}).encode()
+    upstream.body = body.ljust(2 * 1024 * 1024 + 1)
+    assert reader.payload() == {**good, "status": "stale-cache"}
+
 
 def test_edition_without_topic_label_and_undated_decision(upstream, digest):
     del digest["topics"][0]["label"]

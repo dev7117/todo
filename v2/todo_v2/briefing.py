@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .agent_work import NoRedirects, iso
 
@@ -18,9 +18,8 @@ MAX_BYTES = 2 * 1024 * 1024
 
 
 class Edition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     date: date
-    ingested_at: datetime | None = None
-    replayed: bool | None = None
 
 
 class Sources(BaseModel):
@@ -75,6 +74,7 @@ class Morning(BaseModel):
     alerts: list[Alert] = Field(default_factory=list)
     alerts_truncated: bool = False
     topics: list[Topic]
+    topics_truncated: bool = False
 
 
 def briefing_get(url: str) -> bytes:
