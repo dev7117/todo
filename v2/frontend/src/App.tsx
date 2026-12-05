@@ -53,7 +53,7 @@ export default function App() {
   const project = /^\/projects\/(\d+)\/?$/.exec(pathname);
   const idea = /^\/ideas\/(\d+)\/?$/.exec(pathname);
   const task = /^\/tasks\/(\d+)\/?$/.exec(pathname);
-  const [query, setQuery] = useState(new URLSearchParams(window.location.search).get("q") ?? "");
+  const [query, setQuery] = useState(pathname === "/search" ? new URLSearchParams(window.location.search).get("q") ?? "" : "");
   const work = useAgentWork();
   useEffect(() => {
     const onPop = () => setPath(window.location.pathname + window.location.search);
@@ -68,8 +68,9 @@ export default function App() {
     event.preventDefault();
     navigateTo(to);
   }
-  function navigateTo(to: string) {
-    window.history.pushState(null, "", to);
+  function navigateTo(to: string, replace = false) {
+    if (replace) window.history.replaceState(null, "", to);
+    else window.history.pushState(null, "", to);
     setPath(to);
     window.scrollTo(0, 0);
   }

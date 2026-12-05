@@ -10,6 +10,7 @@ export interface Task {
   status: Status;
   parent_id: number | null;
   project_id: number | null;
+  completed_at: string | null;
   updated_at: string;
   today_on: string | null;
   is_today: boolean;
