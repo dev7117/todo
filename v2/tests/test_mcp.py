@@ -86,17 +86,49 @@ def test_tool_surface(client):
     tools = rpc(client, "tools/list").json()["result"]["tools"]
     assert {t["name"] for t in tools} == READS | WRITES
     assert {t["name"] for t in tools if not t["annotations"]["readOnlyHint"]} == WRITES
+    assert all(t["inputSchema"]["additionalProperties"] is False for t in tools)
     inputs = {t["name"]: set(t["inputSchema"]["properties"]) for t in tools}
-    assert inputs["create_task"] == {"title", "notes"}
+    assert all({"area", "customer"} <= fields for fields in inputs.values())
+    assert inputs["create_task"] == {"title", "notes", "area", "customer"}
     assert inputs["capture_idea"] == {"title", "summary", "blocks", "project", "area", "customer", "source"}
     assert inputs["list_tasks"] == {"status", "today", "project", "include_closed", "limit", "area", "customer", "assignee"}
-    assert inputs["search_tasks"] == {"query", "include_closed", "area", "limit"}
+    assert inputs["search_tasks"] == {"query", "include_closed", "area", "customer", "limit"}
     assert inputs["list_ideas"] == {"status", "query", "project", "area", "customer", "limit"}
-    assert inputs["list_projects"] == {"include_archived"}
+    assert inputs["list_projects"] == {"include_archived", "area", "customer"}
+
+
+def test_undeclared_arguments_fail_before_tools_run(client):
+    required = {"get_task": {"task_id": 1}, "search_tasks": {"query": "vellum"}, "get_idea": {"idea_id": 1},
+                "create_task": {"title": "Paper pendulum"}, "capture_idea": {"title": "Folded sundial"}}
+    for name in READS | WRITES:
+        assert "projct" in tool_error(client, name, **required.get(name, {}), projct="Vellum")
+    error = tool_error(client, "create_task", title="Paper pendulum", status="todo", today=True, project="Vellum")
+    assert all(field in error for field in ("status", "today", "project"))
+    assert "project_id" in tool_error(client, "list_ideas", project_id=1)
+    assert "titel" in tool_error(client, "capture_idea", title="Folded sundial", blocks=[{"titel": "Sketch"}])
+    assert client.get("/api/tasks").json() == client.get("/api/ideas").json() == []
+
+
+def test_work_items_are_rejected_before_capture(client):
+    for name in WRITES:
+        for fields in ({"area": "work"}, {"area": "personal", "customer": "Paper fleet"}):
+            assert "Work items aren't stored in this app." in tool_error(client, name, title="Paper astrolabe", **fields)
+    assert client.get("/api/tasks").json() == client.get("/api/ideas").json() == []
+
+    task = call(client, "create_task", title="Paper astrolabe", area="personal", customer="")
+    idea = call(client, "capture_idea", title="Ribbon sextant", area="personal", customer="", source="sketchbook")
+    assert task["status"] == "inbox" and idea["status"] == "seed"
+    required = {"get_task": {"task_id": task["id"]}, "get_idea": {"idea_id": idea["id"]},
+                "search_tasks": {"query": "paper"}}
+    for name in READS:
+        args = required.get(name, {})
+        assert "Work items aren't stored in this app." in tool_error(client, name, area="work", **args)
+        assert call(client, name, area="personal", customer="", **args) == call(client, name, **args)
 
 
 def test_writes_and_reads(client, monkeypatch):
     project = client.post("/api/projects", json={"title": "Paper observatory"}).json()
+    project.pop("legacy_id")
     today = client.post("/api/tasks", json={"title": "Fold the dome", "today": True}).json()
     assert today["status"] == "todo"
     idea = call(client, "capture_idea", title="Prism lantern", summary="Try vellum panels")
@@ -104,7 +136,8 @@ def test_writes_and_reads(client, monkeypatch):
     assert idea["blocks"] == []
     assert call(client, "get_idea", idea_id=idea["id"]) == idea
     idea_row = {key: value for key, value in idea.items() if key != "blocks"}
-    assert call(client, "list_ideas") == client.get("/api/ideas").json() == [idea_row]
+    assert call(client, "list_ideas") == [idea_row]
+    assert client.get("/api/ideas").json() == [{**idea_row, "legacy_id": None}]
 
     task = call(client, "create_task", title="Prism lantern frame", notes="Cut a paper ring")
     assert task["status"] == "inbox" and task["project_id"] is None and task["parent_id"] is None
@@ -114,7 +147,7 @@ def test_writes_and_reads(client, monkeypatch):
     assert json.loads(history[0]["new_value"]) == task
     assert call(client, "get_task", task_id=task["id"]) == task
     listed = client.get("/api/tasks").json()
-    assert call(client, "list_tasks") == call(client, "list_tasks", area="work") == listed
+    assert call(client, "list_tasks") == call(client, "list_tasks", area="personal") == listed
     hits = client.get("/api/search", params={"q": "prism lantern"}).json()["hits"]
     assert {hit["kind"] for hit in hits} == {"task", "idea"}
     assert call(client, "search_tasks", query="prism lantern") == [hit for hit in hits if hit["kind"] == "task"]
@@ -134,8 +167,12 @@ def test_writes_and_reads(client, monkeypatch):
 def test_task_and_project_filters(client):
     project = client.post("/api/projects", json={"title": "Ribbon planet"}).json()
     archive = client.post("/api/projects", json={"title": "Origami moon", "status": "archived"}).json()
+    project.pop("legacy_id")
+    archive.pop("legacy_id")
     assert call(client, "list_projects") == [project]
     assert call(client, "list_projects", include_archived=True) == [project, archive]
+    overview = call(client, "get_overview")
+    assert overview["projects"] == [project] and overview["counts"]["projects"] == 1
 
     def task(label, status, today=False, project_id=None):
         row = client.post("/api/tasks", json={"title": f"Ribbon {label}", "today": today}).json()
@@ -156,7 +193,7 @@ def test_task_and_project_filters(client):
     assert "project" in tool_error(client, "list_tasks", project="Wax dial")
     assert "assignee" in tool_error(client, "list_tasks", assignee="me")
 
-    search = {"query": "ribbon", "area": "work"}
+    search = {"query": "ribbon", "area": "personal"}
     assert {hit["id"] for hit in call(client, "search_tasks", **search)} == {active["id"], waiting["id"]}
     assert len(call(client, "search_tasks", **search, limit=1)) == 1
     assert {hit["id"] for hit in call(client, "search_tasks", **search, include_closed=True)} == {
@@ -164,21 +201,33 @@ def test_task_and_project_filters(client):
     }
 
 
-def test_task_tools_expose_only_public_columns(client, tmp_path):
+def test_tools_expose_only_public_columns(client, tmp_path):
     db_path = settings(tmp_path).db_path
     with closing(connect(db_path)) as conn, conn:
         if "legacy_id" not in {row["name"] for row in conn.execute("PRAGMA table_info(tasks)")}:
             conn.execute("ALTER TABLE tasks ADD COLUMN legacy_id INTEGER")
     task = call(client, "create_task", title="Pleated thimble")
+    project = client.post("/api/projects", json={"title": "Balsa gliders"}).json()
+    idea = call(client, "capture_idea", title="Paper keel", project=str(project["id"]))
     assert "legacy_id" not in task
+    assert "legacy_id" not in idea
     with closing(connect(db_path)) as conn, conn:
         conn.execute("UPDATE tasks SET legacy_id = ? WHERE id = ?", (73, task["id"]))
+        conn.execute("UPDATE projects SET legacy_id = ? WHERE id = ?", (74, project["id"]))
+        conn.execute("UPDATE ideas SET legacy_id = ? WHERE id = ?", (75, idea["id"]))
     today = client.patch(f"/api/tasks/{task['id']}", json={"today": True}).json()
     assert "legacy_id" not in today
     assert call(client, "get_task", task_id=task["id"]) == today
     assert call(client, "list_tasks") == [today]
     overview = call(client, "get_overview")
     assert overview["today"] == overview["inbox"] == [today]
+    assert call(client, "get_idea", idea_id=idea["id"]) == idea
+    idea.pop("blocks")
+    project.pop("legacy_id")
+    assert call(client, "list_ideas") == overview["open_ideas"] == [idea]
+    assert call(client, "list_projects") == overview["projects"] == [project]
+    assert client.get("/api/ideas").json() == [{**idea, "legacy_id": 75}]
+    assert client.get("/api/projects").json() == [{**project, "legacy_id": 74}]
     hit, = call(client, "search_tasks", query="pleated")
     assert hit["id"] == task["id"] and "legacy_id" not in hit
 
@@ -187,7 +236,7 @@ def test_idea_capture_and_filters(client):
     project = client.post("/api/projects", json={"title": "Wax boats"}).json()
     idea = call(client, "capture_idea", title="Ribbon mast", summary="A folding sail", project=str(project["id"]),
                 blocks=[{"title": "Rigging", "body": "Tie a loop"}, {"body": "Thread the clasp"}, {"title": "Sketch"}],
-                customer="unused", area="work", source="sketchbook")
+                customer="", area="personal", source="sketchbook")
     assert idea["project_id"] == project["id"] and idea["status"] == "seed"
     expected = [(0, "note", "## Rigging\nTie a loop"), (1, "note", "Thread the clasp"), (2, "note", "## Sketch")]
     assert [(b["position"], b["kind"], b["body"]) for b in idea["blocks"]] == expected

@@ -13,6 +13,7 @@ from .tasks import TASK_COLUMNS, Task
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Status = Literal["active", "paused", "done", "archived"]
+PROJECT_COLUMNS = "id, title, description, status, target_on, created_at, updated_at"
 
 
 class CreateProject(BaseModel):
@@ -83,17 +84,18 @@ def progress(conn, project_id: int) -> dict:
             "percent": 100 * row["done"] / row["total"] if row["total"] else 0}
 
 
-def get(conn, project_id):
-    row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+def get(conn, project_id, *, include_legacy_id: bool = False):
+    columns = PROJECT_COLUMNS + ", legacy_id" if include_legacy_id else PROJECT_COLUMNS
+    row = conn.execute(f"SELECT {columns} FROM projects WHERE id = ?", (project_id,)).fetchone()
     if row is None:
         raise HTTPException(404, "Project not found")
     return {**dict(row), "progress": progress(conn, project_id)}
 
 
-def read_projects(db_path: Path, *, include_archived: bool = True):
+def read_projects(db_path: Path, *, include_archived: bool = True, include_legacy_id: bool = False):
     with closing(connect(db_path)) as conn, conn:
         conn.execute("BEGIN")
-        return [get(conn, row["id"]) for row in conn.execute(
+        return [get(conn, row["id"], include_legacy_id=include_legacy_id) for row in conn.execute(
             "SELECT id FROM projects WHERE ? OR status != 'archived' ORDER BY status IN ('done', 'archived'), id",
             (include_archived,),
         )]
@@ -104,7 +106,7 @@ def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
 
     @api.get("", response_model=list[Project])
     def list_projects():
-        return read_projects(db_path)
+        return read_projects(db_path, include_legacy_id=True)
 
     @api.post("", status_code=201, response_model=Project)
     def create_project(body: CreateProject):
@@ -116,13 +118,13 @@ def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
                 (body.title, body.description, body.status,
                  body.target_on.isoformat() if body.target_on else None, stamp, stamp),
             )
-            return get(conn, cursor.lastrowid)
+            return get(conn, cursor.lastrowid, include_legacy_id=True)
 
     @api.get("/{project_id}", response_model=ProjectDetail)
     def get_project(project_id: int):
         with closing(connect(db_path)) as conn, conn:
             conn.execute("BEGIN")
-            project = get(conn, project_id)
+            project = get(conn, project_id, include_legacy_id=True)
             day = local_date()
             return {**project, "tasks": [{**dict(row), "is_today": row["today_on"] == day} for row in conn.execute(
                 f"SELECT {TASK_COLUMNS} FROM tasks WHERE project_id = ? ORDER BY status IN ('done', 'cancelled'), id",
@@ -142,6 +144,6 @@ def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
                 assignments = ", ".join(f"{key} = ?" for key in changes)
                 conn.execute(f"UPDATE projects SET {assignments}, updated_at = ? WHERE id = ?",
                              (*changes.values(), now(), project_id))
-            return get(conn, project_id)
+            return get(conn, project_id, include_legacy_id=True)
 
     return api
