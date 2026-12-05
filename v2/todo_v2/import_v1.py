@@ -3,8 +3,8 @@ import argparse
 from collections import Counter
 from contextlib import closing, contextmanager, ExitStack
 from itertools import chain
+from os.path import lexists
 from pathlib import Path
-import shutil
 import sqlite3
 from tempfile import TemporaryDirectory
 
@@ -16,32 +16,19 @@ def sidecar(path, suffix):
     return path.with_name(path.name + suffix)
 
 
-def signature(path):
-    info = path.stat()
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+SIDECARS = ("-wal", "-shm", "-journal")
 
 
 @contextmanager
 def open_snapshot(path):
-    """Read the main file immutably, or read committed WAL frames from a private copy."""
-    path = path.resolve(strict=True)
-    wal = sidecar(path, "-wal")
-    with ExitStack() as stack:
-        mode = "mode=ro&immutable=1"
-        if wal.exists():
-            # Even a mode=ro WAL reader can create or modify the shared-memory index.
-            # Let SQLite rebuild that index beside a private copy of the stable snapshot.
-            before = signature(path), signature(wal)
-            copy = Path(stack.enter_context(TemporaryDirectory())) / "snapshot.db"
-            shutil.copyfile(path, copy)
-            shutil.copyfile(wal, sidecar(copy, "-wal"))
-            if before != (signature(path), signature(wal)):
-                raise ValueError("Snapshot changed while copying its WAL")
-            path = copy
-            mode = "mode=ro"
-        elif sidecar(path, "-journal").exists():
-            raise ValueError("Snapshot has a rollback journal and may need recovery")
-        conn = stack.enter_context(closing(sqlite3.connect(f"{path.as_uri()}?{mode}", uri=True)))
+    """Read a prebuilt single-file backup. Immutable SQLite reads ignore journals."""
+    resolved = path.resolve()
+    if not resolved.is_file() or any(
+        lexists(sidecar(base, suffix)) for base in {path, resolved} for suffix in SIDECARS
+    ):
+        raise ValueError("Expected a single-file v1 snapshot. Make one first with sqlite3 .backup "
+                         "or sqlite3.Connection.backup().")
+    with closing(sqlite3.connect(f"{resolved.as_uri()}?mode=ro&immutable=1", uri=True)) as conn:
         conn.row_factory = sqlite3.Row
         conn.execute("BEGIN")
         yield conn
@@ -49,7 +36,7 @@ def open_snapshot(path):
 
 def check_destination(source, destination):
     # SQLite can write to any of the target's sidecars. Protect aliases and hard links too.
-    suffixes = ("", "-wal", "-shm", "-journal")
+    suffixes = ("", *SIDECARS)
     protected = [sidecar(source.resolve(), suffix) for suffix in suffixes]
     for suffix in suffixes:
         target = sidecar(destination.resolve(), suffix)
@@ -252,7 +239,9 @@ def run(source, destination, dry_run, skip, to_idea):
             # Exercise exactly the same constraints, maps and FTS triggers as apply.
             scratch = Path(stack.enter_context(TemporaryDirectory())) / "preview.db"
             if destination.exists():
-                with open_snapshot(destination) as existing, closing(sqlite3.connect(scratch)) as copy:
+                # The v2 database can be live. Its backup must include committed WAL frames.
+                uri = f"{destination.resolve().as_uri()}?mode=ro"
+                with closing(sqlite3.connect(uri, uri=True)) as existing, closing(sqlite3.connect(scratch)) as copy:
                     existing.backup(copy)
             destination = scratch
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -281,7 +270,8 @@ def ids(value):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--from", dest="source", type=Path, required=True)
+    parser.add_argument("--from", dest="source", type=Path, required=True,
+                        help="single-file v1 snapshot made beforehand with sqlite3 .backup or Connection.backup()")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--apply", action="store_true")

@@ -3,6 +3,7 @@ from contextlib import closing
 import hashlib
 from pathlib import Path
 import sqlite3
+from unittest.mock import call, patch
 
 import pytest
 
@@ -15,9 +16,9 @@ def databases(tmp_path, monkeypatch):
     directory = tmp_path / "legacy"
     directory.mkdir()
     source = directory / "invented #1?.db"
-    with closing(sqlite3.connect(source)) as conn:
-        conn.execute("PRAGMA journal_mode=WAL")
+    with closing(sqlite3.connect(":memory:")) as conn, closing(sqlite3.connect(source)) as snapshot:
         conn.executescript((Path(__file__).parent / "fixtures" / "import-v1.sql").read_text())
+        conn.backup(snapshot)
     dest = tmp_path / "v2.db"
     monkeypatch.setenv("TODO_V2_DB", str(dest))
     return source, dest
@@ -58,30 +59,38 @@ def test_dry_run_counts_and_source_checksum(databases, capsys):
     assert fingerprint(source) == before
 
 
-def test_pending_wal_read_only_with_and_without_shm(databases, tmp_path):
+def test_immutable_backup_in_read_only_directory(databases):
     source, dest = databases
-    # Freeze a pending WAL in an independent directory; opening this source with
-    # mode=ro alone could create or modify its SHM, even when the DB itself is read-only.
-    directory = tmp_path / "frozen"
-    directory.mkdir()
-    copy = directory / "snapshot.db"
-    with closing(sqlite3.connect(source)) as writer:
-        writer.execute("INSERT INTO projects (name,area) VALUES ('WAL shelf','personal')")
-        writer.commit()
-        for suffix in ("", "-wal", "-shm"):
-            cli.sidecar(copy, suffix).write_bytes(cli.sidecar(source, suffix).read_bytes())
-    for has_shm in (True, False):
-        if not has_shm:
-            cli.sidecar(copy, "-shm").unlink()
-        before = fingerprint(copy)
+    source.chmod(0o444)
+    source.parent.chmod(0o555)
+    try:
+        before = fingerprint(source)
+        assert set(before) == {source.name}
+        immutable_open = call(f"{source.resolve().as_uri()}?mode=ro&immutable=1", uri=True)
         for mode in ("--dry-run", "--apply"):
-            invoke(copy, mode)
-            assert fingerprint(copy) == before
-        with cli.open_snapshot(copy) as conn, pytest.raises(sqlite3.OperationalError, match="readonly"):
-            conn.execute("DELETE FROM tasks")
-        assert fingerprint(copy) == before
-    with closing(sqlite3.connect(dest)) as conn:
-        assert rows(conn, "SELECT count(*) FROM projects WHERE title='WAL shelf'") == [(1,)]
+            with patch.object(sqlite3, "connect", wraps=sqlite3.connect) as connect:
+                invoke(source, mode)
+            assert immutable_open in connect.call_args_list
+            assert fingerprint(source) == before
+        with closing(sqlite3.connect(dest)) as conn:
+            assert rows(conn, "SELECT count(*) FROM tasks") == [(2,)]
+    finally:
+        source.parent.chmod(0o755)
+        source.chmod(0o644)
+
+
+@pytest.mark.parametrize("suffix", ["-wal", "-shm", "-journal"])
+def test_refuses_source_sidecars_before_opening_sqlite(databases, capsys, suffix):
+    source, dest = databases
+    cli.sidecar(source, suffix).touch()
+    before = fingerprint(source)
+    for mode in ("--dry-run", "--apply"):
+        with patch.object(sqlite3, "connect") as connect, pytest.raises(SystemExit) as failure:
+            invoke(source, mode)
+        assert failure.value.code == 1
+        assert "Make one first with sqlite3 .backup or sqlite3.Connection.backup()" in capsys.readouterr().err
+        connect.assert_not_called()
+        assert not dest.exists() and fingerprint(source) == before
 
 
 def test_mapping_parents_blocks_today_and_history(databases):
@@ -121,14 +130,17 @@ def test_mapping_parents_blocks_today_and_history(databases):
 
 def test_idempotent_apply_and_delta(databases, capsys):
     source, dest = databases
-    invoke(source, "--apply")
-    with closing(sqlite3.connect(dest)) as conn:
-        before = list(conn.iterdump())
-        assert rows(conn, "SELECT source_kind,target_kind,count(*) FROM import_map GROUP BY 1,2 ORDER BY 1,2") == [
+    migrate.migrate(dest)
+    # Keep v2 open so the first apply leaves its committed import map in the WAL.
+    with closing(sqlite3.connect(dest)) as reader:
+        reader.execute("SELECT count(*) FROM import_map").fetchone()
+        invoke(source, "--apply")
+        capsys.readouterr()
+        invoke(source, "--dry-run")
+        assert "Would import 0:" in capsys.readouterr().out
+        before = list(reader.iterdump())
+        assert rows(reader, "SELECT source_kind,target_kind,count(*) FROM import_map GROUP BY 1,2 ORDER BY 1,2") == [
             ("blocks","blocks",4), ("ideas","ideas",3), ("projects","projects",2), ("tasks","ideas",1), ("tasks","tasks",2)]
-    capsys.readouterr()
-    invoke(source, "--dry-run")
-    assert "Would import 0:" in capsys.readouterr().out
     invoke(source, "--apply")
     assert "Imported 0:" in capsys.readouterr().out
     with closing(sqlite3.connect(dest)) as conn:
