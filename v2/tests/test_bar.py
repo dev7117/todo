@@ -41,6 +41,16 @@ def add(client, text, **focus):
     return response.json()
 
 
+def assert_work_rejected(client, text, **focus):
+    tasks = client.get("/api/tasks").json()
+    ideas = client.get("/api/ideas").json()
+    response = client.post("/api/tasks/quick", json={"text": text, "source": "intake", **focus})
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Work captures aren't stored in this app."
+    assert client.get("/api/tasks").json() == tasks
+    assert client.get("/api/ideas").json() == ideas
+
+
 def bar(client, **params):
     response = client.get("/api/bar", params=params)
     assert response.status_code == 200
@@ -88,8 +98,7 @@ def test_focus_counts_and_patch_refresh(client, monkeypatch):
     fern, other = project(client), project(client, "Paper Kites")
     task = add(client, "Fold the wings !t", project_id=other)
     active = add(client, "Mist the pots", area="personal", project_id=fern)
-    inbox = add(client, "Inbox capture", area="work")
-    assert (inbox["status"], inbox["today"], inbox["project"]) == ("inbox", False, None)
+    assert_work_rejected(client, "Inbox capture", area="work")
     assert (active["status"], active["project"]) == ("todo", "Fern Shelf")
     path = f'/api/tasks/{active["id"]}'
     assert client.patch(path, json={"status": "in_progress"}).status_code == 200
@@ -98,7 +107,7 @@ def test_focus_counts_and_patch_refresh(client, monkeypatch):
         state = bar(client, **focus)
         assert [t["id"] for t in state["tasks"]] == [active["id"], task["id"]]
         assert state["tasks"][0]["today"] is False
-        assert state["counts"] == dict(inbox=1, waiting=0, today=2, open=3, in_progress=1,
+        assert state["counts"] == dict(inbox=0, waiting=0, today=2, open=2, in_progress=1,
                                        overdue=0, review=0, done_today=0)
     state = bar(client, project_id=other)
     assert state["focus"]["project_id"] == other
@@ -134,17 +143,33 @@ def test_bar_carries_unfinished_today_only(client, clock):
 def test_project_tokens_ideas_and_focus_precedence(client):
     fern, other = project(client), project(client, "Paper Kites")
     task = add(client, "File #unknown #FERN_shelf ^fri !3 @helper @p",
-               project_id=other, area="work")
+               project_id=other)
     assert (task["title"], task["status"], task["project"]) == ("File #unknown @helper", "todo", "Fern Shelf")
-    plain = add(client, "Leave !unknown ^noday @work", project_id=fern)
-    assert (plain["title"], plain["status"], plain["project"]) == ("Leave !unknown ^noday", "inbox", None)
+    assert_work_rejected(client, "Leave !unknown ^noday @work", project_id=fern)
     for text in ("Sketch a planter !idea", "Sketch a planter #fern-shelf !i"):
         idea = add(client, text, project_id=fern)
         assert (idea["kind"], idea["project"], idea["customer"]) == ("idea", "Fern Shelf", None)
         saved = client.get(f'/api/ideas/{idea["id"]}').json()
         assert (saved["title"], saved["project_id"]) == ("Sketch a planter", fern)
-    assert len(client.get("/api/tasks").json()) == 2
+    assert len(client.get("/api/tasks").json()) == 1
     assert not bar(client)["tasks"]
+
+
+@pytest.mark.parametrize("text", ["@work", "@w", "Fold the wings @W !today", "Sketch a planter !idea @Work @p"])
+def test_work_tokens_rejected(client, text):
+    assert_work_rejected(client, text)
+    assert_work_rejected(client, text, area="personal", project_id=project(client))
+
+
+@pytest.mark.parametrize("text", ["", "Sketch a planter #fern-shelf @p !idea"])
+def test_work_focus_rejected_even_with_empty_title_or_personal_tokens(client, text):
+    assert_work_rejected(client, text, area="work", project_id=project(client))
+
+
+@pytest.mark.parametrize("area", ["@p", "@personal", "@home"])
+def test_personal_token_overrides_widget_project(client, area):
+    task = add(client, f"Turn the pots {area}", project_id=project(client))
+    assert (task["title"], task["status"], task["project"]) == ("Turn the pots", "inbox", None)
 
 
 def test_unknown_mention_stays_in_title(client):

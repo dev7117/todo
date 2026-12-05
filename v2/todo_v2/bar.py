@@ -43,6 +43,10 @@ def due_token(value: str, day: date) -> bool:
 
 
 def capture(conn, body: Capture, day: str) -> dict:
+    tokens = body.text.split()
+    if body.area == "work" or any(token.casefold() in {"@work", "@w"} for token in tokens):
+        raise HTTPException(400, "Work captures aren't stored in this app.")
+
     words = []
     project = None
     explicit_area = False
@@ -52,11 +56,11 @@ def capture(conn, body: Capture, day: str) -> dict:
         for row in conn.execute("SELECT id, title FROM projects ORDER BY id"):
             names.setdefault(project_key(row["title"]), row)
 
-    for word in body.text.split():
+    for word in tokens:
         prefix, value = word[0], word[1:].casefold()
         if prefix == "#" and value and project_key(value) in names:
             project = names[project_key(value)]
-        elif prefix == "@" and value in {"w", "work", "p", "personal", "home"}:
+        elif prefix == "@" and value in {"p", "personal", "home"}:
             explicit_area = True
         elif prefix == "!" and value in {"t", "today"}:
             today = True
