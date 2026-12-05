@@ -38,6 +38,7 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
   const [historyError, setHistoryError] = useState("");
   const [historyRetry, setHistoryRetry] = useState(0);
   const [selected, setSelected] = useState(false);
+  const detailFocus = initiallyOpen ? new URLSearchParams(location.search).get("focus") : null;
   const titleInput = useRef<HTMLInputElement>(null);
   const blocksButton = useRef<HTMLButtonElement>(null);
   const editButton = useKeyboardRow({
@@ -148,7 +149,7 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
           onClick={() => void change({ today: !task.is_today })}>
           {task.is_today ? "On Today" : "Add to Today"}
         </button>
-        <button ref={blocksButton} className="btn btn-quiet btn-sm" aria-expanded={showBlocks} onClick={() => setShowBlocks(!showBlocks)}>
+        <button autoFocus={detailFocus === "blocks"} ref={blocksButton} className="btn btn-quiet btn-sm" aria-expanded={showBlocks} onClick={() => setShowBlocks(!showBlocks)}>
           {showBlocks ? "Hide notes & checklist" : "Notes & checklist"}
         </button>
       </div>
@@ -159,7 +160,7 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
           <form className="space-y-3" onSubmit={save}>
             <label className="block">
               <span className="eyebrow mb-1 block">Title</span>
-              <input ref={titleInput} autoFocus required className="field w-full" value={title} disabled={busy}
+              <input ref={titleInput} autoFocus={!detailFocus} required className="field w-full" value={title} disabled={busy}
                 onChange={(event) => setTitle(event.target.value)} />
             </label>
             <label className="block">
@@ -183,7 +184,7 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
             </div>
           </form>
           <form className="flex gap-2" onSubmit={addSubtask}>
-            <input ref={subtaskInput} className="field min-w-0 flex-1" aria-label={`New subtask for ${task.title}`}
+            <input autoFocus={detailFocus === "subtask"} ref={subtaskInput} className="field min-w-0 flex-1" aria-label={`New subtask for ${task.title}`}
               placeholder="Add a subtask…" required value={subtask} disabled={busy}
               onChange={(event) => setSubtask(event.target.value)} />
             <button className="btn btn-ghost" disabled={busy || !subtask.trim()}>Add subtask</button>
