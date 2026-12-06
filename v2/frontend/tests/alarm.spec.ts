@@ -41,6 +41,67 @@ for (const [name, day, next, source, label] of [
   });
 }
 
+test("after-tomorrow override keeps one-time and Awake within the phone card", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const card = await open(page, { ...normal, next: "2026-12-14T10:15:00-05:00", source: "override", awake_today: "on" }, "ok", "other");
+  const header = card.getByRole("button", { expanded: false });
+  await expect(header).toHaveAccessibleName("Alarm No alarm tomorrow · next Mon 10:15 AM · one-time Awake");
+  await expect(header.getByText("Awake", { exact: true })).toBeVisible();
+  expect(await header.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("Awake switch follows read-back on click and keyboard", async ({ page }) => {
+  const card = await open(page);
+  const header = card.getByRole("button", { name: /^Alarm/ });
+  const marker = header.getByText("Awake", { exact: true });
+  await expect(marker).toHaveCount(0);
+  await header.click();
+  const toggle = card.getByRole("switch", { name: "Awake for the day" });
+  const hint = "Turning this off before noon re-arms today's alarms.";
+  await expect(toggle).not.toBeChecked();
+  await expect(toggle).toHaveAccessibleDescription(hint);
+  await expect(card.getByText(hint, { exact: true })).toBeVisible();
+  const writes: boolean[] = [];
+  await page.route("**/api/alarm/awake-today", async route => {
+    expect(route.request().method()).toBe("POST");
+    writes.push(route.request().postDataJSON().enabled);
+    // HA confirms the second attempt to turn on, then confirms turning off.
+    await route.fulfill({ json: { status: "ok", next_day: "tomorrow",
+      states: { ...normal, awake_today: writes.length === 2 ? "on" : "off" } } });
+  });
+  await toggle.click();
+  await expect.poll(() => writes.length).toBe(1);
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).not.toBeChecked();
+  await toggle.press("Space");
+  await expect(toggle).toBeChecked();
+  await header.click();
+  await expect(marker).toBeVisible();
+  await header.click();
+  await toggle.press("Enter");
+  await expect(toggle).not.toBeChecked();
+  expect(writes).toEqual([true, true, false]);
+  await header.click();
+  await expect(marker).toHaveCount(0);
+});
+
+test("failed Awake write keeps the last read-back until retry", async ({ page }) => {
+  const states = { ...normal, awake_today: "on" };
+  const card = await open(page, states);
+  await card.getByRole("button", { expanded: false }).click();
+  const toggle = card.getByRole("switch", { name: "Awake for the day" });
+  await page.route("**/api/alarm/awake-today", route => route.fulfill({ status: 502, json: { status: "write_failed" } }));
+  await toggle.click();
+  await expect(card.getByRole("status")).toContainText("Couldn’t confirm");
+  await expect(toggle).toBeDisabled();
+  await expect(toggle).toBeChecked();
+  states.awake_today = "off";
+  await card.getByRole("button", { name: "Retry" }).click();
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).not.toBeChecked();
+});
+
 test("click, Enter and Space toggle the controls; reload starts collapsed", async ({ page }) => {
   const card = await open(page);
   const toggle = card.getByRole("button", { name: /^Alarm/ });
@@ -151,11 +212,15 @@ test("unreachable disables alarm controls", async ({ page }) => {
   await toggle.click();
   await expect(card.getByRole("button", { name: "Retry" })).toBeEnabled();
   await expect(card.getByText("Home Assistant unavailable.")).toBeVisible();
+  await expect(card.getByRole("switch", { name: "Awake for the day" })).toBeDisabled();
   for (const control of await card.locator("fieldset input, fieldset button").all()) await expect(control).toBeDisabled();
 });
 
 test("unconfigured leaves Today usable", async ({ page }) => {
   const card = await open(page, normal, "unconfigured");
-  await expect(card.getByRole("button", { expanded: false })).toHaveAccessibleName("Alarm Alarm not configured.");
+  const header = card.getByRole("button", { expanded: false });
+  await expect(header).toHaveAccessibleName("Alarm Not configured.");
+  await header.click();
+  await expect(card.getByRole("switch", { name: "Awake for the day" })).toBeDisabled();
   await expect(page.getByLabel("New task")).toBeEnabled();
 });

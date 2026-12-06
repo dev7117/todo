@@ -16,6 +16,7 @@ from .agent_work import NoRedirects
 CLEAR = "1970-01-01 00:00:00"
 OVERRIDE = "input_datetime.wake_alarm_override"
 DONE = "input_boolean.wake_alarm_done_today"
+AWAKE = "input_boolean.awake_today"
 SET = "input_datetime.set_datetime"
 ON = "input_boolean.turn_on"
 OFF = "input_boolean.turn_off"
@@ -25,14 +26,14 @@ TIMES = {day: f"input_datetime.wake_alarm_{day}_time" for day in DAYS}
 STATES = {
     "next": "sensor.wake_alarm_next", "source": "sensor.wake_alarm_next_source",
     "next_time": "sensor.wake_alarm_next_time", "next_enabled": "binary_sensor.wake_alarm_next_enabled",
-    "override": OVERRIDE, "done_today": DONE,
+    "override": OVERRIDE, "done_today": DONE, "awake_today": AWAKE,
     **{day + "_time": entity for day, entity in TIMES.items()},
     **{day + "_enabled": entity for day, entity in ENABLED.items()},
 }
 WRITES = {
     **{entity: {ON, OFF} for entity in ENABLED.values()},
     **{entity: {SET} for entity in TIMES.values()},
-    OVERRIDE: {SET}, DONE: {ON},
+    OVERRIDE: {SET}, DONE: {ON}, AWAKE: {ON, OFF},
 }
 HM = r"(?:[01][0-9]|2[0-3]):[0-5][0-9]"
 HMS = HM + r":[0-5][0-9]"
@@ -173,6 +174,10 @@ def router(ha: HomeAssistant, local_now: Callable[[], datetime]) -> APIRouter:
     @api.post("/skip-today")
     def skip_today(body: Command):
         return snapshot(lambda: ha.write(DONE, ON, skip_today=True))
+
+    @api.post("/awake-today")
+    def awake_today(body: Toggle):
+        return snapshot(lambda: ha.write(AWAKE, ON if body.enabled else OFF))
 
     @api.post("/{day}/time")
     def schedule_time(day: Literal["weekday", "weekend"], body: AtTime):
