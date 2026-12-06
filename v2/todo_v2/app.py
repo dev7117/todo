@@ -88,6 +88,7 @@ def create_app(cfg: config.Config | None = None, *, agent_work: AgentWork | None
         return agent_work_payload()
 
     app.include_router(bar.router(cfg.db_path, local_date, zone))
+    app.include_router(briefing.router())
     app.include_router(tasks.router(cfg.db_path, local_date))
     app.include_router(search.router(cfg.db_path))
     app.include_router(projects.router(cfg.db_path, local_date))

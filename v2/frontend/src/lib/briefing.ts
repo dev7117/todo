@@ -5,6 +5,7 @@ interface Decision extends Item { key: string; waiting_since: string | null; day
 export interface Story extends Item { summary: string; sources: string[]; read: boolean; saved: boolean }
 export interface Alert extends Story { topic: string }
 export interface Digest {
+  read_count?: number;
   edition: { date: string } | null;
   decisions: { feed: "received" | "missing" | "not_expected"; items: Decision[]; truncated: boolean };
   sources: { missing: string[]; invalid: string[] };

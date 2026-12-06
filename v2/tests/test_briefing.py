@@ -172,3 +172,118 @@ def test_edition_without_topic_label_and_undated_decision(upstream, digest):
     digest["decisions"]["items"][0].update(waiting_since=None, days_waiting=None)
     upstream.body = json.dumps(digest).encode()
     assert briefing.Briefing(BASE).payload()["payload"] == digest
+
+
+def test_patch_fixed_path_body_and_cache(monkeypatch, upstream):
+    monkeypatch.setenv("TODO_V2_BRIEFING_URL", BASE)
+    requests = []
+    original = upstream.https_open
+
+    def capture(request):
+        requests.append(request)
+        return original(request)
+
+    upstream.https_open = capture
+    client = TestClient(create_app())
+    client.get(briefing.PATH)
+    result = client.patch("/api/briefing/digests/kiln/state?url=https://other.example.invalid",
+                          json={"read": True})
+    assert result.status_code == 200
+    request = requests[-1]
+    assert request.full_url == BASE + "/api/briefing/digests/kiln/state"
+    assert request.get_method() == "PATCH" and request.timeout == 3
+    assert json.loads(request.data) == {"read": True}
+    upstream.code = 500
+    cached = client.get(briefing.PATH).json()["payload"]
+    assert cached["alerts"][0]["read"] is True
+    assert cached["decisions"]["items"]
+
+
+@pytest.mark.parametrize("body", [
+    {"read": False}, {"read": 1}, {"read": "true"}, {},
+    {"read": True, "saved": True}, {"read": True, "url": BASE},
+    {"read": True, "path": "/different"},
+])
+def test_patch_rejects_other_fields(monkeypatch, upstream, body):
+    monkeypatch.setenv("TODO_V2_BRIEFING_URL", BASE)
+    assert TestClient(create_app()).patch("/api/briefing/digests/kiln/state", json=body).status_code == 422
+    assert upstream.calls == []
+
+
+@pytest.mark.parametrize("item_id", ["bad.id", "bad%20id", "bad%3Fid", "bad%23id", "bad%0Aid", "x" * 129])
+def test_patch_rejects_unsafe_id(monkeypatch, upstream, item_id):
+    monkeypatch.setenv("TODO_V2_BRIEFING_URL", BASE)
+    result = TestClient(create_app()).patch(f"/api/briefing/digests/{item_id}/state", json={"read": True})
+    assert result.status_code == 422
+    assert upstream.calls == []
+
+
+@pytest.mark.parametrize("code", [0, 302, 500])
+def test_patch_failure_is_safe_and_does_not_follow_redirect(monkeypatch, upstream, code):
+    monkeypatch.setenv("TODO_V2_BRIEFING_URL", BASE)
+    upstream.code = code
+    result = TestClient(create_app()).patch("/api/briefing/digests/kiln/state", json={"read": True})
+    assert result.status_code == 502
+    assert result.json() == {"detail": "Could not mark Briefing item read"}
+    assert upstream.calls == [("PATCH", BASE + "/api/briefing/digests/kiln/state", 3)]
+
+
+def test_patch_unconfigured(upstream):
+    client = TestClient(create_app())
+    assert client.patch("/api/briefing/digests/kiln/state", json={"read": True}).status_code == 503
+    assert upstream.calls == []
+
+
+def test_section_partial_failure_and_payload(monkeypatch, upstream):
+    monkeypatch.setenv("TODO_V2_BRIEFING_URL", BASE)
+    original = upstream.https_open
+    bodies = []
+
+    def partial(request):
+        bodies.append(json.loads(request.data))
+        upstream.code = 500 if "/bridge/" in request.full_url else 200
+        return original(request)
+
+    upstream.https_open = partial
+    result = TestClient(create_app()).post("/api/briefing/read-section",
+        json={"section": "alerts", "ids": ["kiln", "bridge", "press"]})
+    assert result.status_code == 200
+    assert result.json() == {"succeeded": ["kiln", "press"], "failed": ["bridge"]}
+    assert bodies == [{"read": True}] * 3
+
+
+@pytest.mark.parametrize("section,count,status", [("alerts", 10, 200), ("alerts", 11, 422),
+                                                  ("field", 6, 200), ("field", 7, 422)])
+def test_section_caps(monkeypatch, upstream, section, count, status):
+    monkeypatch.setenv("TODO_V2_BRIEFING_URL", BASE)
+    response = TestClient(create_app()).post("/api/briefing/read-section",
+        json={"section": section, "ids": [f"story-{i}" for i in range(count)]})
+    assert response.status_code == status
+    assert len(upstream.calls) == (count if status == 200 else 0)
+
+
+@pytest.mark.parametrize("extra", [{"ids": ["bad.id"]}, {"ids": ["kiln", "kiln"]},
+                                   {"ids": []}, {"url": BASE}, {"read": False}])
+def test_section_validates_entire_request_before_writes(monkeypatch, upstream, extra):
+    monkeypatch.setenv("TODO_V2_BRIEFING_URL", BASE)
+    result = TestClient(create_app()).post("/api/briefing/read-section",
+        json={"section": "alerts", "ids": ["kiln"], **extra})
+    assert result.status_code == 422
+    assert upstream.calls == []
+
+
+@pytest.mark.parametrize("count", [None, 0, 7])
+def test_optional_read_count_and_write_cache(upstream, digest, count):
+    if count is not None:
+        digest["read_count"] = count
+    upstream.body = json.dumps(digest).encode()
+    reader = briefing.Briefing(BASE)
+    assert reader.payload()["payload"] == digest
+    reader.mark_read("kiln")
+    reader.mark_read("kiln")
+    upstream.code = 500
+    result = reader.payload()["payload"]
+    if count is None:
+        assert "read_count" not in result
+    else:
+        assert result["read_count"] == count + 1
