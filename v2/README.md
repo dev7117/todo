@@ -388,3 +388,38 @@ stays on the moved handle, or returns to the section control after dismissal.
 Order and collapsed topic keys persist in browser storage. New sections follow
 saved sections in feed order; unavailable storage leaves controls usable for
 the current visit.
+
+## Native meetings
+
+Migration `0010_meetings.sql` upgrades schema 9 to 10. Todo stores personal and
+work meetings locally. Each row represents one occurrence.
+
+| REST endpoint | Bearer-authenticated MCP tool | Result |
+| --- | --- | --- |
+| `GET /api/meetings?start=&end=` | `list_meetings(start, end)` | Meetings ordered by `start_at`, then numeric ID |
+| `POST /api/meetings` | `create_meeting` | REST returns the meeting, with 201 for an insert or 200 for an update. MCP returns `{meeting, created}`. |
+| `PATCH /api/meetings/{id}` | `update_meeting(meeting_id, …)` | Updated meeting |
+| `DELETE /api/meetings/{id}` | `delete_meeting(meeting_id)` | REST returns 204. MCP returns the deleted ID as `{id}`. |
+
+Both list bounds are required timezone-aware ISO datetimes with `end > start`.
+A meeting overlaps when `start_at < end AND end_at > start`. Touching either
+edge is excluded.
+
+Creation requires a trimmed `title` of 1–200 characters, `start_at` and `end_at`.
+Timed meetings take timezone-aware ISO datetimes. With `all_day: true`, both
+bounds must be `YYYY-MM-DD` dates in `TODO_V2_TZ` (default `America/Detroit`).
+The start is local midnight on the first day and the exclusive end is local
+midnight after the last day. For one day, use consecutive dates. Equal or
+reversed bounds return 422. Responses and storage use UTC instants with six
+fractional digits and a trailing `Z` for both kinds of meeting.
+
+Optional `location` (up to 200 characters), `notes` (up to 4000 characters) and
+`external_id` accept strings or null. Creating with the same non-null
+`external_id` replaces the meeting's fields, keeping its ID and creation time.
+Omitted optional fields take their defaults on replacement. An omitted or null
+external ID always creates a new row. Identical writes preserve `updated_at`.
+
+PATCH and MCP updates preserve omitted fields. Pass both bounds when changing
+`all_day`. Assigning another meeting's external ID returns 409, missing IDs
+return 404, and invalid or unknown fields return 422 over REST. The MCP tools
+report validation and missing-ID errors through the usual tool error result.

@@ -43,7 +43,11 @@ def test_schema_eight_copy(schema_eight, tmp_path):
         before = [conn.execute(query).fetchall() for query in queries]
         assert all(before)
 
-    result = migrate.migrate(db)
+    through_nine = tmp_path / "through-nine"
+    through_nine.mkdir()
+    for migration in migrate.discover()[:9]:
+        shutil.copyfile(migration.path, through_nine / migration.path.name)
+    result = migrate.migrate(db, through_nine)
     assert result.applied == [9] and list(tmp_path.glob("*.bak")) == [result.backup]
     for original in (schema_eight, result.backup):
         with closing(connect(original)) as conn:
