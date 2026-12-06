@@ -57,6 +57,16 @@ def linked_issues(body: str, repo: str) -> list[int]:
     ))
 
 
+def attribution_candidates(raw: dict) -> set[str]:
+    candidates = {(raw.get("user") or {}).get("login", "").lower()}
+    for line in (raw.get("body") or "").splitlines():
+        trailer = re.fullmatch(r"Co-authored-by:[ \t]+([^<>]+?)\s+<([^<>@\s]+)@[^<>@\s]+>\s*", line, re.I)
+        if trailer:
+            name, local = trailer.groups()
+            candidates.update(("-".join(name.lower().split()), local.lower()))
+    return candidates
+
+
 def ci_state(runs: list[dict], sha: str) -> str:
     latest: dict[object, dict] = {}
     for run in runs:
@@ -115,6 +125,7 @@ def project(repo: str, raw: dict, reviews: list[dict] | None = None, runs: list[
         "author": (raw.get("user") or {}).get("login", "unknown"), "updated_at": raw["updated_at"],
         "closed_at": merged_at or raw.get("closed_at"), "state": state, "ci": ci,
         "waiting_on_dev": bool(waiting), "linked_issues": linked_issues(raw.get("body") or "", repo) if is_pr else [],
+        **({"_candidates": attribution_candidates(raw)} if is_pr and not closed else {}),
         "prs": [],
     }
 
@@ -158,7 +169,7 @@ class AgentWork:
     def health(self) -> dict:
         return {"configured": self.configured, "last_poll_at": self.last_poll_at, "last_error": self.last_error}
 
-    def payload(self) -> dict:
+    def payload(self, bot_slugs: set[str] | None = None) -> dict:
         result = {**self.health(), "last_updated_at": self.last_updated_at,
                   "next_refresh_at": iso(self.next_refresh) if self.next_refresh else None,
                   "waiting_on_dev": self.waiting, "repos": self.groups, "recent": self.recent}
@@ -168,7 +179,10 @@ class AgentWork:
             if isinstance(value, str) and self.cfg.github_token:
                 return value.replace(self.cfg.github_token, "[removed]")
             if isinstance(value, dict):
-                return {key: safe(val) for key, val in value.items()}
+                public = {key: safe(val) for key, val in value.items() if key != "_candidates"}
+                if bot_slugs is not None and "_candidates" in value:
+                    public["bots"] = safe(sorted(value["_candidates"] & bot_slugs))
+                return public
             if isinstance(value, list):
                 return [safe(val) for val in value]
             return value

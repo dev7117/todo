@@ -178,10 +178,10 @@ def test_only_ui_rest_can_complete_projects(cfg):
                          "/api/tasks/{task_id}/blocks", "/api/ideas/{idea_id}/blocks",
                          "/api/tasks/{task_id}/blocks/order", "/api/ideas/{idea_id}/blocks/order",
                          "/api/blocks/{block_id}", "/api/briefing/morning",
-                         "/api/agent-work", "/api/agent-work/refresh"}
+                         "/api/agents", "/api/agent-work", "/api/agent-work/refresh"}
     assert [route.path for route in routes if "mcp" in route.path.lower()] == ["/mcp"]
     assert {(route.path, method) for route in routes if "agent" in route.path.lower()
-            for method in route.methods} == {("/api/agent-work", "GET"), ("/api/agent-work/refresh", "POST")}
+            for method in route.methods} == {("/api/agents", "GET"), ("/api/agent-work", "GET"), ("/api/agent-work/refresh", "POST")}
     with TestClient(app) as client:
         row = project(client)
         path = f'/api/projects/{row["id"]}'

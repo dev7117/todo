@@ -3,6 +3,7 @@ import copy
 import json
 import sqlite3
 from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -371,3 +372,62 @@ def test_background_polls_and_stops(tmp_path):
     reader.close()
     assert not reader.worker.is_alive()
     assert reader.last_updated_at == iso(NOW)
+
+
+def seed_bot_tasks(cfg, rows):
+    with sqlite3.connect(cfg.db_path) as conn:
+        for task_id, (slug, status, age, parent) in enumerate(rows, 1):
+            stamp = iso(NOW - age * 86400)
+            conn.execute(
+                "INSERT INTO tasks (id, title, agent, status, model, updated_at, created_at, parent_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (task_id, f"Gather seeds {task_id}", slug, status, "paper", stamp, stamp, parent),
+            )
+
+
+def test_recent_bots_and_all_their_in_flight_tasks(tmp_path):
+    cfg, fake, _, _ = setup_reader(tmp_path)
+    cfg = replace(cfg, github_token="")
+    clock = lambda: datetime.fromtimestamp(NOW, timezone.utc)
+    with TestClient(create_app(cfg, agent_work=AgentWork(cfg, fake), clock=clock)) as client:
+        seed_bot_tasks(cfg, [
+            ("atlas-finch", "in_progress", 29, None), ("atlas-finch", "waiting", 38, 1),
+            ("atlas-finch", "planning", 29, None), ("quill-wren", "done", 30, None),
+            ("ember-otter", "in_progress", 31, None), ("harbor-lynx", "cancelled", 29, None),
+            (None, "waiting", 1, None), ("", "todo", 1, None), ("atlas-finch", "todo", 28, None),
+        ])
+        response = client.get("/api/agents")
+        assert response.status_code == 200
+        assert "legacy_id" not in response.text
+        assert response.json() == [
+            {"agent": "atlas-finch", "last_touched_at": iso(NOW - 28 * 86400), "tasks": [
+                {"id": 1, "title": "Gather seeds 1", "model": "paper", "status": "in_progress", "project_id": None},
+                {"id": 2, "title": "Gather seeds 2", "model": "paper", "status": "waiting", "project_id": None},
+            ]},
+            {"agent": "harbor-lynx", "last_touched_at": iso(NOW - 29 * 86400), "tasks": []},
+            {"agent": "quill-wren", "last_touched_at": iso(NOW - 30 * 86400), "tasks": []},
+        ]
+        assert client.get("/api/agent-work").json()["repos"] == []
+        assert not fake.calls
+
+
+def test_pr_attribution_exposes_only_matching_slugs(tmp_path, monkeypatch):
+    cfg, fake, _, reader = setup_reader(tmp_path)
+    pr = fake.data["/repos/example/repo-a/pulls/11"]
+    pr["user"]["login"] = "Atlas-Finch"
+    pr["body"] = ("Private draft notes. Refs #1\r\n\r\n"
+                  "Co-authored-by: Quill Wren <unused@example.invalid>\r\n"
+                  "Co-authored-by: Another Contributor <HARBOR-LYNX@example.invalid>\r\n"
+                  "Co-authored-by: Quill Wren <quill-wren@example.invalid>\r\n")
+    reader.refresh()
+    monkeypatch.setattr(reader, "start", lambda: None)
+    with TestClient(create_app(cfg, agent_work=reader, clock=lambda: datetime.fromtimestamp(NOW, timezone.utc))) as client:
+        seed_bot_tasks(cfg, [(s, "done", 2, None) for s in ("atlas-finch", "quill-wren", "harbor-lynx")])
+        for response in (client.get("/api/agent-work"), client.post("/api/agent-work/refresh")):
+            assert response.status_code == 200
+            roots = response.json()["repos"][0]["items"]
+            prs = {pr["number"]: pr for item in roots for pr in ([item] if item["kind"] == "pr" else item["prs"])}
+            assert prs[11]["bots"] == ["atlas-finch", "harbor-lynx", "quill-wren"]
+            assert prs[12]["bots"] == []
+            for private in ("legacy_id", '"body"', "_candidates", "Private draft notes", "@example.invalid", "unused"):
+                assert private not in response.text

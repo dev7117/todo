@@ -99,10 +99,15 @@ children. Ideas, markdown blocks, Today and search are described below.
 
 ## Read-only GitHub agent work
 
-The Agents page (`/agents`) reads issues and pull requests directly from GitHub.
-It shows open work grouped by repository, linked PRs beneath their issue, a pinned
-waiting-on-you list, and a collapsed list of work closed or merged in the last
-seven days. No GitHub data is stored in SQLite and no GitHub writes are made.
+The Agents page (`/agents`) lists bots from tasks touched in the last 30 days,
+including finished tasks and subtasks. `GET /api/agents` returns the last touch
+and all in-progress or waiting tasks for each bot. The cards work without GitHub.
+
+The existing GitHub reader matches open PRs by author login or a PR body's
+Co-authored-by trailer (normalized name or email local-part). Only matching bot
+slugs reach the page. Below the cards, waiting-on-you items come first, followed
+by active PRs and linked or flagged issues per repo. Unlinked, unflagged issues
+are folded into Backlog. Recently merged or closed work covers seven days. No GitHub data is stored in SQLite and no GitHub writes are made.
 
 Server environment settings:
 
