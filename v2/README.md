@@ -263,9 +263,9 @@ the same transaction. Responses expose the stored date and read-time `is_today`.
 Old dates drop off at read time only, with no clearing write or background job.
 The Today page refreshes when reopened or the window regains focus.
 
-The Home and Today add boxes are title-only quick add using `POST /api/tasks`.
+The Tasks and Today add boxes are title-only quick add using `POST /api/tasks`.
 The default remains **`todo`**, matching the existing API and SQL default.
-Only the Today box adds `today: true`; Home does not schedule the task.
+Only the Today box adds `today: true`; Tasks does not schedule the task.
 Empty/whitespace titles return 422. There is no natural-language parsing.
 Task rows include a Today toggle, including on project and task detail pages.
 
@@ -285,7 +285,9 @@ coverage remains in place; no new dependencies are required.
 
 ## Today dashboard
 
-Open **Today** in the navigation or visit `/today`. Decisions awaiting your
+The app opens on **Today** at `/today`. The task board is under **Tasks** at `/tasks`.
+The keyboard layer shipped in #43 (issue #19). Open **Shortcuts** in the header
+or choose **Show keyboard shortcuts** in the command palette to see the available keys. Decisions awaiting your
 response appear above the editable Today list when there are any. Briefing
 shows alerts first, then topic stories, beside the list on wide screens and
 below it on narrow screens. Read and saved indicators reflect the edition as
