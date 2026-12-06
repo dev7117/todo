@@ -1,6 +1,6 @@
 """The Today alarm reads fixed HA states and writes only the named helpers."""
 from collections.abc import Callable
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 import json
 import re
 from typing import Literal
@@ -92,6 +92,10 @@ class HomeAssistant:
         keys = {"datetime"} if entity == OVERRIDE else {"time"} if entity in TIMES.values() else set()
         if fields.keys() != keys:
             raise ValueError("Disallowed alarm service fields")
+        if "time" in fields and not re.fullmatch(HMS, fields["time"]):
+            raise ValueError("Invalid alarm time")
+        if "datetime" in fields and not valid_state("override", fields["datetime"]):
+            raise ValueError("Invalid override datetime")
         self._request("/api/services/" + service.replace(".", "/"), {"entity_id": entity, **fields})
 
 
@@ -115,7 +119,7 @@ def canonical_time(value: str) -> str:
     return value
 
 
-def router(ha: HomeAssistant, local_date: Callable[[], str]) -> APIRouter:
+def router(ha: HomeAssistant, local_now: Callable[[], datetime]) -> APIRouter:
     api = APIRouter(prefix="/api/alarm")
 
     def result(status: str, code: int = 200, **data) -> JSONResponse:
@@ -145,9 +149,11 @@ def router(ha: HomeAssistant, local_date: Callable[[], str]) -> APIRouter:
     @api.post("/override")
     def override(body: AtTime):
         at = canonical_time(body.time)
-        if not "04:00:00" <= at <= "12:00:00":
-            raise HTTPException(422, "Choose a time from 04:00 through 12:00.")
-        tomorrow = date.fromisoformat(local_date()) + timedelta(days=1)
+        if not "04:00:00" <= at < "12:00:00":
+            raise HTTPException(422, "Choose a time from 04:00 through 11:59.")
+        now = local_now()
+        # Before HA’s 4 AM reset, the coming morning is still on this calendar date.
+        tomorrow = now.date() if now.hour < 4 else now.date() + timedelta(days=1)
         return snapshot(lambda: ha.write(OVERRIDE, SET, datetime=f"{tomorrow} {at}"))
 
     @api.post("/override/clear")

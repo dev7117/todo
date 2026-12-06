@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from email.message import Message
 from urllib.error import URLError
 from urllib.request import HTTPHandler, addinfourl, build_opener
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -21,7 +22,7 @@ SAMPLE = {
     "input_datetime.wake_alarm_override": "2026-12-08 06:45:00",
     "input_boolean.wake_alarm_done_today": "off",
     "input_datetime.wake_alarm_weekday_time": "06:30:00",
-    "input_datetime.wake_alarm_weekend_time": "08:00:00",
+    "input_datetime.wake_alarm_weekend_time": "08:30:00",
     "input_boolean.wake_alarm_weekday_enabled": "on",
     "input_boolean.wake_alarm_weekend_enabled": "off",
 }
@@ -59,9 +60,13 @@ def fake(monkeypatch):
 
 
 @pytest.fixture
-def client(fake, monkeypatch):
+def configured(fake, monkeypatch):
     monkeypatch.setenv("TODO_V2_HA_URL", ORIGIN)
     monkeypatch.setenv("TODO_V2_HA_TOKEN", TOKEN)
+
+
+@pytest.fixture
+def client(configured):
     # December 7 in the server's local timezone.
     return TestClient(create_app(clock=lambda: datetime(2026, 12, 8, 2, tzinfo=timezone.utc)))
 
@@ -83,6 +88,10 @@ def test_allowlist_precedes_transport(fake):
         ha.write(alarm.ENABLED["weekday"], alarm.ON, entity_id=alarm.DONE)
     with pytest.raises(ValueError):
         ha.write(alarm.TIMES["weekend"], alarm.SET, datetime=alarm.CLEAR)
+    with pytest.raises(ValueError):
+        ha.write(alarm.TIMES["weekend"], alarm.SET, time="08:30")
+    with pytest.raises(ValueError):
+        ha.write(alarm.OVERRIDE, alarm.SET, datetime="2026-12-08T06:45:00")
     assert fake.calls == []
 
 
@@ -98,15 +107,18 @@ def test_skip_only(client, fake):
     assert result.json()["states"]["done_today"] == "off"  # upstream's value, even after a successful POST
 
 
-@pytest.mark.parametrize("at", ["03:00", "03:59:59", "12:00:01", "13:00", "04:99", "06:30:00.1"])
+@pytest.mark.parametrize("at", ["03:00", "03:59:59", "12:00", "12:00:00", "12:00:01", "13:00", "04:99", "06:30:00.1"])
 def test_invalid_override(client, fake, at):
-    assert client.post("/api/alarm/override", json={"time": at}).status_code == 422
+    response = client.post("/api/alarm/override", json={"time": at})
+    assert response.status_code == 422
+    if at.startswith("12:00"):
+        assert response.json()["detail"] == "Choose a time from 04:00 through 11:59."
     assert fake.calls == []
 
 
 @pytest.mark.parametrize("path,body,service,entity,fields", [
-    ("override", {"time": "04:00"}, "input_datetime/set_datetime", "override", {"datetime": "2026-12-08 04:00:00"}),
-    ("override", {"time": "12:00:00"}, "input_datetime/set_datetime", "override", {"datetime": "2026-12-08 12:00:00"}),
+    ("override", {"time": "04:00:00"}, "input_datetime/set_datetime", "override", {"datetime": "2026-12-08 04:00:00"}),
+    ("override", {"time": "11:59:59"}, "input_datetime/set_datetime", "override", {"datetime": "2026-12-08 11:59:59"}),
     ("override/clear", {}, "input_datetime/set_datetime", "override", {"datetime": "1970-01-01 00:00:00"}),
     ("weekday/time", {"time": "05:51"}, "input_datetime/set_datetime", "weekday_time", {"time": "05:51:00"}),
     ("weekend/time", {"time": "08:32:15"}, "input_datetime/set_datetime", "weekend_time", {"time": "08:32:15"}),
@@ -121,6 +133,20 @@ def test_write_and_readback(client, fake, path, body, service, entity, fields):
     assert result.json()["states"][entity] == SAMPLE[alarm.STATES[entity]]
     assert result.headers["cache-control"] == "no-store"
     assert ORIGIN not in result.text and TOKEN not in result.text
+
+
+@pytest.mark.parametrize("hour,minute,expected_date", [
+    (1, 0, "2026-12-08"), (3, 59, "2026-12-08"),
+    (4, 0, "2026-12-09"), (20, 0, "2026-12-09"),
+])
+def test_override_uses_local_4am_boundary(configured, fake, monkeypatch, hour, minute, expected_date):
+    zone = ZoneInfo("America/Los_Angeles")
+    monkeypatch.setenv("TODO_V2_TZ", zone.key)
+    instant = datetime(2026, 12, 8, hour, minute, tzinfo=zone).astimezone(timezone.utc)
+    client = TestClient(create_app(clock=lambda: instant))
+    result = client.post("/api/alarm/override", json={"time": "06:45"})
+    assert result.status_code == 200
+    assert fake.calls[0][2]["datetime"] == expected_date + " 06:45:00"
 
 
 @pytest.mark.parametrize("failure,route,status", [

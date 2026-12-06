@@ -321,8 +321,9 @@ The Alarm card on Today reads the next wake alarm and helper states directly fro
 Home Assistant through the Todo server. Set both `TODO_V2_HA_URL` (the HA origin)
 and `TODO_V2_HA_TOKEN` (a non-admin HA user’s token) to enable it. Changes read
 back the current states. A failed request disables the controls until a successful
-refresh. Tomorrow’s override uses the local date in `TODO_V2_TZ` and accepts
-04:00:00 through 12:00:00 inclusive.
+refresh. The override accepts 04:00 to 11:59, including 11:59:59. “Tomorrow”
+follows the 4 AM day boundary in `TODO_V2_TZ`. Before 4 AM it means the coming
+morning on the current calendar date. From 4 AM onward it means the next date.
 
 ## Production stack and cutover verification
 

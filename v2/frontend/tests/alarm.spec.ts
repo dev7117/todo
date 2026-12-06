@@ -11,7 +11,7 @@ test.afterAll(async () => { await server?.close(); });
 const normal = {
   next: "2026-12-08T06:45:00-05:00", next_time: "06:45", source: "weekday", next_enabled: "on",
   override: "1970-01-01 00:00:00", weekday_enabled: "on", weekday_time: "06:30:00",
-  weekend_enabled: "off", weekend_time: "08:00:00", done_today: "off",
+  weekend_enabled: "off", weekend_time: "08:30:00", done_today: "off",
 };
 
 async function open(page: Page, states = normal, status = "ok") {
@@ -27,35 +27,53 @@ async function open(page: Page, states = normal, status = "ok") {
   return page.getByRole("region", { name: "Alarm", exact: true });
 }
 
+test.use({ timezoneId: "Pacific/Kiritimati" }); // The normal HA instant is already Wednesday here.
+
+test("scheduled time keeps HA’s weekday and wall time", async ({ page }) => {
+  const card = await open(page);
+  await expect(card.getByText("Tue 6:45 AM", { exact: true })).toHaveAttribute("datetime", normal.next);
+  await expect(card.getByText("6:45 AM", { exact: true })).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(/2026-12-08T|T06:45|-05:00/);
+});
+
+test("no alarm scheduled keeps controls enabled", async ({ page }) => {
+  const card = await open(page, { ...normal, next: "unknown", next_time: "unknown", source: "unknown", next_enabled: "off" });
+  await expect(card.getByText("No alarm scheduled", { exact: true })).toBeVisible();
+  await expect(card).not.toContainText(/unknown|disabled/);
+  await expect(card.getByLabel("Tomorrow’s override")).toBeEnabled();
+  await expect(card.getByLabel("Weekend enabled")).toBeEnabled();
+  await expect(card.getByRole("button", { name: "Skip today" })).toBeEnabled();
+});
+
 test("normal on a phone, keyboard shortcuts and override window", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const card = await open(page);
-  await expect(card.getByText("06:45", { exact: true })).toBeVisible();
+  await expect(card.getByText("6:45 AM", { exact: true })).toBeVisible();
   await expect(card.getByText("weekday · enabled")).toBeVisible();
   await expect(card.getByLabel("Weekday enabled")).toBeChecked();
   await expect(card.getByLabel("Weekend enabled")).not.toBeChecked();
-  await expect(card.getByLabel("Weekend time", { exact: true })).toHaveValue("08:00:00");
+  await expect(card.getByLabel("Weekend time", { exact: true })).toHaveValue("08:30");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.keyboard.press("c");
   await expect(page.getByLabel("New task")).toBeFocused();
   let posts = 0;
   await page.route("**/api/alarm/override", async route => {
     posts++;
-    expect(route.request().postDataJSON().time).toMatch(/^12:00/);
+    expect(route.request().postDataJSON().time).toBe("11:59:00");
     await route.fulfill({ json: { status: "ok", states: { ...normal, source: "override",
       next_time: "11:58", override: "2026-12-08 11:58:00" } } });
   });
   const input = card.getByLabel("Tomorrow’s override");
-  for (const invalid of ["03:00", "13:00", "12:00:01"]) {
+  for (const invalid of ["03:00", "13:00", "12:00", "12:00:01"]) {
     await input.fill(invalid);
     await card.getByRole("button", { name: "Set", exact: true }).click();
     expect(await input.evaluate(el => (el as HTMLInputElement).validity.valid)).toBe(false);
   }
   expect(posts).toBe(0);
-  await input.fill("12:00");
+  await input.fill("11:59");
   await card.getByRole("button", { name: "Set", exact: true }).click();
-  await expect(input).toHaveValue("11:58:00");
-  await expect(card.getByText("Set for 2026-12-08 11:58:00")).toBeVisible();
+  await expect(input).toHaveValue("11:58");
+  await expect(card.getByText("Set for Tue 11:58 AM")).toBeVisible();
   await expect(card.getByRole("button", { name: "Clear" })).toBeEnabled();
   expect(posts).toBe(1);
 });
@@ -73,7 +91,7 @@ test("skip and failed write show the confirmed state only", async ({ page }) => 
   await card.getByLabel("Weekend enabled").click();
   await expect(card.getByRole("status")).toContainText("Couldn’t confirm");
   await expect(card.getByLabel("Weekday time", { exact: true })).toHaveValue("");
-  await expect(card.getByText("06:45", { exact: true })).toHaveCount(0);
+  await expect(card.getByText("6:45 AM", { exact: true })).toHaveCount(0);
   await expect(card.getByLabel("Weekend enabled")).toBeDisabled();
   await card.getByRole("button", { name: "Retry" }).click();
   await expect(skip).toBeEnabled();

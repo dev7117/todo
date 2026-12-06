@@ -9,6 +9,23 @@ const cleared = "1970-01-01 00:00:00";
 const button = "btn btn-ghost btn-sm";
 const timeField = "field field-sm min-w-0 tabular";
 
+function clockLabel(hm: string) {
+  const hour = Number(hm.slice(0, 2));
+  return `${hour % 12 || 12}:${hm.slice(3, 5)} ${hour < 12 ? "AM" : "PM"}`;
+}
+
+const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
+
+function scheduledLabel(stamp: string) {
+  // HA supplies wall time. Only its calendar date participates in weekday formatting.
+  const [year, month, day] = stamp.slice(0, 10).split("-").map(Number);
+  return `${weekday.format(Date.UTC(year, month - 1, day))} ${clockLabel(stamp.slice(11, 16))}`;
+}
+
+function formTime(form: HTMLFormElement) {
+  return String(new FormData(form).get("time")).slice(0, 5) + ":00";
+}
+
 export default function AlarmCard() {
   const [alarm, setAlarm] = useState<Snapshot>({ status: "loading" });
   const [busy, setBusy] = useState(false);
@@ -64,12 +81,13 @@ export default function AlarmCard() {
       {done && <span className="tag">Done for today</span>}
     </header>
     {states ? <div className="my-3">
-      <div className="flex flex-wrap items-baseline gap-x-2">
-        <span className="text-2xl font-semibold tabular">{states.next_time === "unknown" ? "—" : states.next_time}</span>
-        <span className="text-sm text-muted">{states.source} · {states.next_enabled === "on" ? "enabled" : "disabled"}</span>
-      </div>
-      <p className="text-xs text-muted">{states.next === "unknown" ? "No next alarm scheduled." :
-        <>Scheduled <time dateTime={states.next}>{states.next.replace("T", " ")}</time></>}</p>
+      {states.next === "unknown" ? <p className="font-semibold">No alarm scheduled</p> : <>
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <span className="text-2xl font-semibold tabular">{states.next_time === "unknown" ? "—" : clockLabel(states.next_time)}</span>
+          <span className="text-sm text-muted">{states.source} · {states.next_enabled === "on" ? "enabled" : "disabled"}</span>
+        </div>
+        <p className="text-xs text-muted">Scheduled <time dateTime={states.next}>{scheduledLabel(states.next)}</time></p>
+      </>}
     </div> : <p className="my-2 text-sm text-muted" role="status">
       {alarm.status === "unconfigured" ? "Alarm not configured." : alarm.status === "loading" ? "Loading alarm…" :
         alarm.status === "write_failed" ? "Couldn’t confirm the change with Home Assistant." : "Home Assistant unavailable."}
@@ -79,14 +97,13 @@ export default function AlarmCard() {
         <legend className="sr-only">Alarm controls</legend>
         <form className="border-t border-edge pt-3" onSubmit={e => {
           e.preventDefault();
-          const time = String(new FormData(e.currentTarget).get("time"));
-          void request("/override", { time });
+          void request("/override", { time: formTime(e.currentTarget) });
         }}>
           <label htmlFor="alarm-override" className="text-sm font-medium">Tomorrow’s override</label>
-          {override && <p className="text-xs text-muted">Set for {override}</p>}
+          {override && <p className="text-xs text-muted">Set for {scheduledLabel(override)}</p>}
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            <input id="alarm-override" name="time" type="time" step="1" min="04:00" max="12:00" required
-              className={timeField} defaultValue={override?.slice(11) ?? ""} />
+            <input id="alarm-override" name="time" type="time" step="60" min="04:00" max="11:59:59" required
+              className={timeField} defaultValue={override?.slice(11, 16) ?? ""} />
             <button className={button}>Set</button>
             <button type="button" className="btn btn-quiet btn-sm" disabled={!override}
               onClick={() => void request("/override/clear", {})}>Clear</button>
@@ -96,14 +113,14 @@ export default function AlarmCard() {
           const label = day === "weekday" ? "Weekday" : "Weekend";
           return <form key={day} className="flex flex-wrap items-center gap-2" onSubmit={e => {
             e.preventDefault();
-            void request(`/${day}/time`, { time: String(new FormData(e.currentTarget).get("time")) });
+            void request(`/${day}/time`, { time: formTime(e.currentTarget) });
           }}>
             <label className="flex min-w-20 items-center gap-2 text-sm">
               <input type="checkbox" checked={states?.[`${day}_enabled`] === "on"} aria-label={label + " enabled"}
                 onChange={e => void request(`/${day}/enabled`, { enabled: e.target.checked })} />{label}
             </label>
-            <input name="time" aria-label={label + " time"} type="time" step="1" required className={timeField}
-              defaultValue={states?.[`${day}_time`] ?? ""} />
+            <input name="time" aria-label={label + " time"} type="time" step="60" required className={timeField}
+              defaultValue={states?.[`${day}_time`].slice(0, 5) ?? ""} />
             <button className={button} aria-label={"Save " + day + " time"}>Save</button>
           </form>;
         })}</div>
@@ -111,7 +128,7 @@ export default function AlarmCard() {
       </fieldset>
       {states ? <p className="mt-3 text-xs leading-relaxed text-muted">Once done, a later time waits until the 4 AM reset.
         {" "}Set a past time this morning and it starts at the next quarter hour if you’re in bed.
-        {" "}Times outside 04:00–12:00 won’t ring.</p> :
+        {" "}Times before 04:00 or from 12:00 on won’t ring.</p> :
         <button className={button + " mt-3"} disabled={busy} onClick={() => void request()}>Retry</button>}
     </>}
   </section>;
