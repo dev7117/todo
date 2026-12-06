@@ -22,7 +22,6 @@ const shortcutGroups = {
 };
 
 export default function KeyboardLayer({ children, navigate }: { children: (showShortcuts: () => void) => ReactNode; navigate: (to: string) => void }) {
-  const scope = useRef<KeyboardScope>({ rows: new Map(), list: null }).current;
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const origin = useRef<HTMLElement | null>(null);
@@ -32,6 +31,7 @@ export default function KeyboardLayer({ children, navigate }: { children: (showS
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const scope = useRef<KeyboardScope>({ rows: new Map(), list: null, announce: setNotice, dragging: false }).current;
 
   useEffect(() => {
     if (!notice) return;
@@ -122,6 +122,7 @@ export default function KeyboardLayer({ children, navigate }: { children: (showS
 
   useLayoutEffect(() => {
     function keydown(event: KeyboardEvent) {
+      if (scope.dragging) return;
       if (mode || busy || shortcutBlocked(event) || event.altKey) return;
       const rows = visibleRows(scope);
       const index = rows.findIndex((row) => row.button.closest("li")?.contains(event.target as Node));
