@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlarmClock, ChevronDown } from "lucide-react";
 
 type Day = "weekday" | "weekend";
-type States = Record<"next" | "source" | "next_time" | "next_enabled" | "override" | "done_today"
+type States = Record<"next" | "source" | "next_time" | "next_enabled" | "override" | "done_today" | "awake_today"
   | `${Day}_enabled` | `${Day}_time`, string>;
-type Snapshot = { status: "ok"; states: States; next_day: "today" | "tomorrow" | "other" | null } | { status: "loading" | "unconfigured" | "unavailable" | "write_failed" };
+type Failure = "unconfigured" | "unavailable" | "write_failed";
+type Snapshot = { status: "ok"; states: States; next_day: "today" | "tomorrow" | "other" | null }
+  | { status: "loading" | Failure; states?: States };
 const cleared = "1970-01-01 00:00:00";
 const button = "btn btn-ghost btn-sm";
 const timeField = "field field-sm min-w-0 tabular";
@@ -25,15 +27,16 @@ function scheduledLabel(stamp: string) {
 function summary(alarm: Snapshot) {
   switch (alarm.status) {
     case "loading": return "Loading alarm…";
-    case "unconfigured": return "Alarm not configured.";
+    case "unconfigured": return "Not configured.";
     case "unavailable": return "Home Assistant unavailable.";
     case "write_failed": return "Couldn’t confirm the change with Home Assistant.";
   }
   const { next, source } = alarm.states;
   if (next === "unknown") return "No alarm scheduled";
-  if (alarm.next_day === "other") return `No alarm tomorrow · next ${scheduledLabel(next)}`;
+  const suffix = source === "override" ? " · one-time" : "";
+  if (alarm.next_day === "other") return `No alarm tomorrow · next ${scheduledLabel(next)}${suffix}`;
   const day = alarm.next_day === "today" ? "Today" : "Tomorrow";
-  return `${day} ${clockLabel(next.slice(11, 16))}${source === "override" ? " · one-time" : ""}`;
+  return `${day} ${clockLabel(next.slice(11, 16))}${suffix}`;
 }
 
 function formTime(form: HTMLFormElement) {
@@ -54,6 +57,7 @@ export default function AlarmCard() {
     const controller = active.current = new AbortController();
     writing.current = body !== undefined;
     setBusy(true);
+    const failed = (status: Failure) => setAlarm(last => ({ status, states: last.states }));
     try {
       const response = await fetch("/api/alarm" + action, {
         signal: controller.signal, cache: "no-store", ...(body !== undefined && {
@@ -66,12 +70,12 @@ export default function AlarmCard() {
         setAlarm(data);
         setRevision(n => n + 1);
       } else if (data.status === "unconfigured" || data.status === "write_failed") {
-        setAlarm({ status: data.status });
+        failed(data.status);
       } else {
-        setAlarm({ status: "unavailable" });
+        failed("unavailable");
       }
     } catch {
-      if (!controller.signal.aborted) setAlarm({ status: body ? "write_failed" : "unavailable" });
+      if (!controller.signal.aborted) failed(body ? "write_failed" : "unavailable");
     } finally {
       if (!controller.signal.aborted) {
         writing.current = false;
@@ -90,12 +94,14 @@ export default function AlarmCard() {
   const states = alarm.status === "ok" ? alarm.states : undefined;
   const override = states && states.override !== cleared ? states.override : undefined;
   const done = states?.done_today === "on";
+  const awake = alarm.states?.awake_today === "on";
   return <section aria-labelledby="alarm-title" className="well min-w-0">
     <h2 aria-labelledby="alarm-title" className="text-lg font-semibold">
       <button type="button" aria-expanded={expanded} aria-controls="alarm-details"
         onClick={() => setExpanded(open => !open)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left">
         <AlarmClock size={18} className="shrink-0" aria-hidden /><span id="alarm-title">Alarm</span>
         <span className="min-w-0 flex-1 text-xs font-normal text-muted sm:text-sm">{!expanded && summary(alarm)}</span>
+        {!expanded && states && awake && <span className="tag tag-success shrink-0">Awake</span>}
         {expanded && done && <span className="tag">Done for today</span>}
         <ChevronDown size={16} aria-hidden className={expanded ? "shrink-0 rotate-180" : "shrink-0"} />
       </button>
@@ -112,6 +118,17 @@ export default function AlarmCard() {
       </div> : <p className="my-2 text-sm text-muted" role="status">
         {summary(alarm)}
       </p>}
+      <div className="space-y-1 border-t border-edge py-3">
+        <button type="button" role="switch" aria-checked={awake} aria-describedby="alarm-awake-hint"
+          disabled={!states || busy} onClick={() => void request("/awake-today", { enabled: !awake })}
+          className="flex items-center gap-2 text-sm font-medium disabled:opacity-60">
+          <span aria-hidden className={`flex h-5 w-9 items-center rounded-full px-0.5 ${awake ? "justify-end bg-accent" : "bg-muted"}`}>
+            <span className="h-4 w-4 rounded-full bg-panel" />
+          </span>
+          Awake for the day
+        </button>
+        <p id="alarm-awake-hint" className="text-xs text-muted">Turning this off before noon re-arms today's alarms.</p>
+      </div>
       {alarm.status !== "unconfigured" && alarm.status !== "loading" && <>
         <fieldset key={states ? revision : "offline"} disabled={!states || busy} className="min-w-0 space-y-3 disabled:opacity-60">
           <legend className="sr-only">Alarm controls</legend>

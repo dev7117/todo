@@ -21,6 +21,7 @@ SAMPLE = {
     "binary_sensor.wake_alarm_next_enabled": "on",
     "input_datetime.wake_alarm_override": "2026-12-08 06:45:00",
     "input_boolean.wake_alarm_done_today": "off",
+    "input_boolean.awake_today": "off",
     "input_datetime.wake_alarm_weekday_time": "06:30:00",
     "input_datetime.wake_alarm_weekend_time": "08:30:00",
     "input_boolean.wake_alarm_weekday_enabled": "on",
@@ -76,7 +77,8 @@ def test_allowlist_precedes_transport(fake):
     with pytest.raises(ValueError):
         ha.read("sensor.unrelated")
     for entity, service in [
-        ("input_boolean.unrelated", alarm.ON), (alarm.OVERRIDE, alarm.ON),
+        ("input_boolean.unrelated", alarm.ON), ("input_boolean.unrelated", alarm.OFF),
+        (alarm.AWAKE, "input_boolean.toggle"), (alarm.AWAKE, alarm.SET), (alarm.OVERRIDE, alarm.ON),
         (alarm.ENABLED["weekday"], "input_boolean.toggle"),
         (alarm.DONE, alarm.OFF), (alarm.DONE, alarm.ON),
     ]:
@@ -105,6 +107,13 @@ def test_skip_only(client, fake):
     assert fake.calls[0] == ("POST", "/api/services/input_boolean/turn_on", {"entity_id": alarm.DONE})
     assert all(method == "GET" for method, _, _ in fake.calls[1:])
     assert result.json()["states"]["done_today"] == "off"  # upstream's value, even after a successful POST
+    assert result.json()["states"]["awake_today"] == "off"
+
+
+def test_awake_today_reads_ha_state(client, fake):
+    for value in ("on", "off"):
+        fake.states["input_boolean.awake_today"] = value
+        assert client.get("/api/alarm").json()["states"]["awake_today"] == value
 
 
 @pytest.mark.parametrize("at", ["03:00", "03:59:59", "12:00", "12:00:00", "12:00:01", "13:00", "04:99", "06:30:00.1"])
@@ -124,6 +133,8 @@ def test_invalid_override(client, fake, at):
     ("weekend/time", {"time": "08:32:15"}, "input_datetime/set_datetime", "weekend_time", {"time": "08:32:15"}),
     ("weekday/enabled", {"enabled": False}, "input_boolean/turn_off", "weekday_enabled", {}),
     ("weekend/enabled", {"enabled": True}, "input_boolean/turn_on", "weekend_enabled", {}),
+    ("awake-today", {"enabled": True}, "input_boolean/turn_on", "awake_today", {}),
+    ("awake-today", {"enabled": False}, "input_boolean/turn_off", "awake_today", {}),
 ])
 def test_write_and_readback(client, fake, path, body, service, entity, fields):
     result = client.post("/api/alarm/" + path, json=body)
@@ -131,6 +142,7 @@ def test_write_and_readback(client, fake, path, body, service, entity, fields):
     assert fake.calls[0] == ("POST", "/api/services/" + service, {"entity_id": alarm.STATES[entity], **fields})
     assert sorted(fake.calls[1:]) == sorted(("GET", "/api/states/" + key, None) for key in SAMPLE)
     assert result.json()["states"][entity] == SAMPLE[alarm.STATES[entity]]
+    assert result.json()["states"]["awake_today"] == SAMPLE["input_boolean.awake_today"]
     assert result.json()["next_day"] == "tomorrow"
     assert result.headers["cache-control"] == "no-store"
     assert ORIGIN not in result.text and TOKEN not in result.text
@@ -193,6 +205,7 @@ def test_unconfigured_today_still_works(monkeypatch, tmp_path, fake, partial):
     with TestClient(create_app()) as client:
         assert client.get("/api/alarm").json() == {"status": "unconfigured"}
         assert client.post("/api/alarm/skip-today", json={}).status_code == 503
+        assert client.post("/api/alarm/awake-today", json={"enabled": True}).status_code == 503
         client.post("/api/tasks", json={"title": "Sort paint samples", "today": True}).raise_for_status()
         assert client.get("/api/tasks/today").json()[0]["title"] == "Sort paint samples"
     assert fake.calls == []
