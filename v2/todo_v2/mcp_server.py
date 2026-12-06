@@ -2,9 +2,10 @@
 import hmac
 import re
 from collections.abc import Callable
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from mcp.server.mcpserver import MCPServer
@@ -12,17 +13,18 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.tools import Tool
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, ConfigDict, Field, PlainValidator, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, PlainValidator, StrictBool, TypeAdapter
 from pydantic_core import MISSING
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
-from . import ideas, projects, search, tasks
+from . import ideas, meetings, projects, search, tasks
 from .agent_work import AgentWork
 from .db import connect
 
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
+MODIFY = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 
 
 Area = Annotated[Literal["personal", "work"], Field(description="Use personal or omit. Work items are not stored here.")]
@@ -104,7 +106,27 @@ class McpEndpoint:
         await scope["state"]["mcp_transport"](scope, receive, send)
 
 
-def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork) -> MCPServer:
+def nullable_text(annotation):
+    # Keep literal JSON-looking text (including "null") intact during SDK pre-parsing.
+    nullable = annotation | None
+    return Annotated[str, PlainValidator(TypeAdapter(nullable).validate_python, json_schema_input_type=nullable)]
+
+
+MeetingLocation = nullable_text(meetings.Location)
+MeetingNotes = nullable_text(meetings.Notes)
+ExternalId = nullable_text(str)
+MeetingId = Annotated[meetings.MeetingId, Field(strict=True)]
+
+
+@contextmanager
+def meeting_errors():
+    try:
+        yield
+    except HTTPException as exc:
+        raise ToolError(exc.detail) from exc
+
+
+def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork, zone: ZoneInfo) -> MCPServer:
     registered: list[Tool] = []
 
     def tool(annotations: ToolAnnotations):
@@ -209,11 +231,47 @@ def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork
         except HTTPException as exc:
             raise ToolError(exc.detail) from exc
 
+    @tool(READ)
+    def list_meetings(start: str, end: str) -> list[meetings.Meeting]:
+        """List meetings overlapping the given timezone-aware datetimes, ordered by start and ID."""
+        with meeting_errors():
+            return meetings.read_meetings(db_path, start, end, zone)
+
+    @tool(MODIFY)
+    def create_meeting(title: meetings.Title, start_at: str, end_at: str, all_day: StrictBool = False,
+                       location: MeetingLocation = None, notes: MeetingNotes = None, external_id: ExternalId = None,
+                       id: MeetingId = MISSING, created_at: str = MISSING, updated_at: str = MISSING) -> dict[str, Any]:
+        """Create a meeting or replace it by external_id. Use aware datetimes or all-day dates with an exclusive end."""
+        body = meetings.CreateMeeting(title=title, start_at=start_at, end_at=end_at, all_day=all_day,
+                                      location=location, notes=notes, external_id=external_id)
+        with meeting_errors():
+            meeting, created = meetings.save_meeting(db_path, body)
+            return {"meeting": meeting.model_dump(), "created": created}
+
+    @tool(MODIFY)
+    def update_meeting(meeting_id: MeetingId, title: meetings.Title = MISSING, start_at: str = MISSING,
+                       end_at: str = MISSING, all_day: StrictBool = MISSING, location: MeetingLocation = MISSING,
+                       notes: MeetingNotes = MISSING, external_id: ExternalId = MISSING) -> meetings.Meeting:
+        """Edit a meeting by ID. Omit fields to preserve them. Send both bounds to change all_day."""
+        fields = {"title": title, "start_at": start_at, "end_at": end_at, "all_day": all_day,
+                  "location": location, "notes": notes, "external_id": external_id}
+        body = meetings.EditMeeting(**{key: value for key, value in fields.items() if value is not MISSING})
+        with meeting_errors():
+            return meetings.edit_meeting(db_path, meeting_id, body)
+
+    @tool(MODIFY)
+    def delete_meeting(meeting_id: MeetingId) -> dict[str, int]:
+        """Delete one meeting by ID and return its ID."""
+        with meeting_errors():
+            meetings.remove_meeting(db_path, meeting_id)
+            return {"id": meeting_id}
+
     server = MCPServer(tools=registered, name="todo", title="Todo", instructions=(
         "Start with get_overview. Search before adding a task. "
         "New tasks start in Todo and new ideas start as seeds. "
         "Use update_task to set or clear only the bot (agent) and model on a task. "
-        "Only personal items are stored here. Omit customer on reads and writes."
+        "Tasks, projects and ideas are personal. Omit customer on reads and writes. "
+        "Use the meeting tools for personal or work meetings."
     ))
 
     server.streamable_http_app(

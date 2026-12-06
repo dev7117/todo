@@ -12,9 +12,11 @@ from todo_v2.agent_work import AgentWork
 from todo_v2.app import create_app
 from todo_v2.db import connect
 
-READS = {"get_overview", "list_projects", "list_tasks", "get_task", "search_tasks",
+PERSONAL_READS = {"get_overview", "list_projects", "list_tasks", "get_task", "search_tasks",
          "list_ideas", "get_idea", "list_agent_work"}
-WRITES = {"capture_idea", "create_task", "update_task"}
+PERSONAL_WRITES = {"capture_idea", "create_task", "update_task"}
+READS = PERSONAL_READS | {"list_meetings"}
+WRITES = PERSONAL_WRITES | {"create_meeting", "update_meeting", "delete_meeting"}
 ACCEPT = {"Accept": "application/json, text/event-stream"}
 
 
@@ -91,7 +93,7 @@ def test_tool_surface(client):
         "Start here for projects, today's open tasks, Todo tasks not already on Today, and open ideas."
     )
     inputs = {t["name"]: set(t["inputSchema"]["properties"]) for t in tools}
-    assert all({"area", "customer"} <= fields for fields in inputs.values())
+    assert all({"area", "customer"} <= inputs[name] for name in PERSONAL_READS | PERSONAL_WRITES)
     assert next(t["description"] for t in tools if t["name"] == "create_task") == (
         "Capture a task in Todo. Optional agent and model record which bot and AI model are on it."
     )
@@ -117,7 +119,7 @@ def test_undeclared_arguments_fail_before_tools_run(client):
 
 
 def test_work_items_are_rejected_before_capture(client):
-    for name in WRITES:
+    for name in PERSONAL_WRITES:
         args = {"task_id": 1} if name == "update_task" else {"title": "Paper astrolabe"}
         for fields in ({"area": "work"}, {"area": "personal", "customer": "Paper fleet"}):
             assert "Work items aren't stored in this app." in tool_error(client, name, **args, **fields)
@@ -128,7 +130,7 @@ def test_work_items_are_rejected_before_capture(client):
     assert task["status"] == "todo" and idea["status"] == "seed"
     required = {"get_task": {"task_id": task["id"]}, "get_idea": {"idea_id": idea["id"]},
                 "search_tasks": {"query": "paper"}}
-    for name in READS:
+    for name in PERSONAL_READS:
         args = required.get(name, {})
         assert "Work items aren't stored in this app." in tool_error(client, name, area="work", **args)
         assert "Work items aren't stored in this app." in tool_error(client, name, customer="Paper fleet", **args)
@@ -322,3 +324,50 @@ def test_task_attribution(client):
         assert call(client, "update_task", **args, model=clear)["model"] is None
     del client.headers["Authorization"]
     assert rpc(client, "tools/call", name="update_task", arguments={**args, "agent": "atlas"}).status_code == 401
+
+
+def test_meeting_tool_schemas_and_auth(client):
+    tools = {t["name"]: t["inputSchema"] for t in rpc(client, "tools/list").json()["result"]["tools"]}
+    required = {"create_meeting": {"title", "start_at", "end_at"}, "list_meetings": {"start", "end"},
+                "update_meeting": {"meeting_id"}, "delete_meeting": {"meeting_id"}}
+    for name, fields in required.items():
+        assert tools[name]["additionalProperties"] is False
+        assert set(tools[name]["required"]) == fields
+        assert tool_error(client, name)
+    del client.headers["Authorization"]
+    for name in required:
+        assert rpc(client, "tools/call", name=name, arguments={}).status_code == 401
+
+
+def test_meeting_tools_round_trip(client):
+    body = {"title": "Design review", "start_at": "2040-01-10", "end_at": "2040-01-11", "all_day": True,
+            "external_id": "null", "notes": "[]"}
+    first = call(client, "create_meeting", **body)
+    assert first["created"] is True
+    row = first["meeting"]
+    assert (row["notes"], row["external_id"]) == ("[]", "null")
+    changed = call(client, "create_meeting", **{**body, "title": "Sprint planning"})
+    assert changed["created"] is False and changed["meeting"]["id"] == row["id"]
+    bounds = {"start": "2040-01-10T12:00Z", "end": "2040-01-10T15:00Z"}
+    listed, = call(client, "list_meetings", **bounds)
+    assert listed == changed["meeting"]
+    assert (listed["start_at"], listed["end_at"]) == (body["start_at"], body["end_at"])
+    key = {"meeting_id": row["id"]}
+    updated = call(client, "update_meeting", **key, location="Studio", notes=None)
+    assert updated["location"] == "Studio" and updated["notes"] is None and updated["external_id"] == "null"
+    assert client.get("/api/meetings", params=bounds).json() == [updated]
+    replay = call(client, "create_meeting", **listed)
+    assert replay["created"] is False
+    assert replay["meeting"] == {**listed, "updated_at": replay["meeting"]["updated_at"]}
+    assert call(client, "list_meetings", **bounds) == [replay["meeting"]]
+    assert "End must be after start" in tool_error(client, "update_meeting", **key, end_at=body["start_at"])
+    for bad_id in ("1", True, 0):
+        assert "meeting_id" in tool_error(client, "delete_meeting", meeting_id=bad_id)
+    assert call(client, "delete_meeting", **key) == {"id": row["id"]}
+    assert "Meeting not found" in tool_error(client, "update_meeting", **key, title="Design review")
+    assert "Meeting not found" in tool_error(client, "delete_meeting", **key)
+    assert call(client, "list_meetings", **bounds) == []
+    body.pop("external_id")
+    copies = [call(client, "create_meeting", **body) for _ in range(2)]
+    assert all(copy["created"] for copy in copies)
+    assert copies[0]["meeting"]["id"] != copies[1]["meeting"]["id"]
