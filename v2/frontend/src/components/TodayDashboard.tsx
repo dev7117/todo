@@ -22,14 +22,16 @@ function Decisions({ decisions }: { decisions: Digest["decisions"] }) {
   </section>;
 }
 
-export default function TodayDashboard({ children, heading }: { children: ReactNode; heading: ReactNode }) {
+export default function TodayDashboard({ children, heading, quickAdd }: { children: ReactNode; heading: ReactNode; quickAdd: ReactNode }) {
   const { snapshot, refreshFailed } = useBriefing();
-  return <div className="grid items-start gap-x-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr]">
+  // The heading sizes row one. An expanded alarm grows row two while tasks span the remaining rows.
+  return <div className="grid items-start gap-x-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-[fit-content(0)_auto_1fr]">
     <div className="min-w-0 lg:col-start-1 lg:row-start-1">{heading}</div>
-    <div className={`mb-6 min-w-0 lg:col-start-2 ${snapshot?.payload ? "lg:row-start-2" : "lg:row-start-1 lg:row-span-2"}`}>
+    <div className="mb-6 min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">
       <AlarmCard />
     </div>
     <div className="min-w-0 lg:col-start-1 lg:row-start-2 lg:row-span-2">
+      {quickAdd}
       {snapshot?.payload && <Decisions decisions={snapshot.payload.decisions} />}
       {children}
     </div>

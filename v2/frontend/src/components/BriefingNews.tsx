@@ -34,12 +34,12 @@ function ageLabel(seconds: number) {
 
 export default function BriefingNews({ snapshot, refreshFailed }: { snapshot: Snapshot | null; refreshFailed: boolean }) {
   const digest = snapshot?.payload;
-  return <aside aria-label="Briefing news" className="mt-8 min-w-0 [overflow-wrap:anywhere] lg:contents">
-    {digest && <header className="mb-3 lg:col-start-2 lg:row-start-1">
+  return <aside aria-label="Briefing news" className="mt-8 min-w-0 [overflow-wrap:anywhere] lg:col-start-2 lg:row-start-3 lg:mt-0">
+    {digest && <header className="mb-3">
       <h2 id="today-briefing" className="text-xl font-semibold">Briefing</h2>
       {digest.edition && <p className="mt-1 text-sm text-muted">Edition of <time dateTime={digest.edition.date}>{digest.edition.date}</time></p>}
     </header>}
-    <div className="min-w-0 space-y-4 lg:col-start-2 lg:row-start-3">
+    <div className="min-w-0 space-y-4">
       {refreshFailed && digest && <p role="status" className="well border-l-4 border-l-accent p-3">
         Couldn’t refresh Briefing. Showing the previous snapshot.
       </p>}
