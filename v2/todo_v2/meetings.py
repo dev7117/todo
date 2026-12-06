@@ -16,7 +16,7 @@ Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 Location = Annotated[str, Field(max_length=200)]
 Notes = Annotated[str, Field(max_length=4000)]
 MeetingId = Annotated[int, Field(gt=0, le=2**63 - 1)]
-COLUMNS = "id, title, start_at, end_at, all_day, location, notes, external_id, created_at, updated_at"
+COLUMNS = "id, title, start_at, end_at, all_day, location, notes, external_id, created_at, updated_at, hidden"
 
 
 class MeetingRange(BaseModel):
@@ -37,7 +37,7 @@ class CreateMeeting(BaseModel):
 
 
 class PostMeeting(CreateMeeting):
-    # A listed meeting can be submitted verbatim. SQLite owns these three fields.
+    # SQLite owns these three fields. The read-only hidden field is not accepted.
     id: MeetingId = Field(default=MISSING, exclude=True)
     created_at: str = Field(default=MISSING, exclude=True)
     updated_at: str = Field(default=MISSING, exclude=True)
@@ -49,7 +49,13 @@ class EditMeeting(CreateMeeting):
     end_at: str = MISSING
 
 
+class MeetingVisibility(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    hidden: StrictBool
+
+
 class Meeting(CreateMeeting):
+    hidden: bool
     all_day: bool
     id: int
     created_at: str
@@ -166,6 +172,12 @@ def edit_meeting(db_path: Path, meeting_id: int, body: EditMeeting) -> Meeting:
         return update(conn, current, normalized_fields(body, current))
 
 
+def set_visibility(db_path: Path, meeting_id: int, body: MeetingVisibility) -> Meeting:
+    with closing(connect(db_path)) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        return update(conn, get(conn, meeting_id), body.model_dump())
+
+
 def remove_meeting(db_path: Path, meeting_id: int):
     with closing(connect(db_path)) as conn, conn:
         if not conn.execute("DELETE FROM meetings WHERE id = ?", (meeting_id,)).rowcount:
@@ -186,7 +198,9 @@ def router(db_path: Path, zone: ZoneInfo) -> APIRouter:
         return meeting
 
     @api.patch("/{meeting_id}")
-    def patch_meeting(meeting_id: MeetingId, body: EditMeeting) -> Meeting:
+    def patch_meeting(meeting_id: MeetingId, body: MeetingVisibility | EditMeeting) -> Meeting:
+        if isinstance(body, MeetingVisibility):
+            return set_visibility(db_path, meeting_id, body)
         return edit_meeting(db_path, meeting_id, body)
 
     @api.delete("/{meeting_id}", status_code=204)

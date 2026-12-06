@@ -29,7 +29,7 @@ def test_rest_crud(client):
     assert response.status_code == 201
     row = response.json()
     assert row == {**body, "id": 1, "title": "Design review", "start_at": "2040-01-10T15:00:00.000000Z",
-                   "end_at": "2040-01-10T16:00:00.000000Z", "all_day": False, "external_id": None,
+                   "end_at": "2040-01-10T16:00:00.000000Z", "all_day": False, "hidden": False, "external_id": None,
                    "created_at": row["created_at"], "updated_at": row["created_at"]}
     assert row["created_at"].endswith("Z")
     path = f"{API}/{row['id']}"
@@ -153,7 +153,7 @@ def test_all_day_list_patch_and_repost(client):
     patch = {"start_at": listed["start_at"], "end_at": listed["end_at"], "location": "Studio"}
     changed = client.patch(f"{API}/{listed['id']}", json=patch).json()
     assert changed["location"] == "Studio"
-    replay = client.post(API, json=listed)
+    replay = client.post(API, json={k: v for k, v in listed.items() if k != "hidden"})
     assert replay.status_code == 200
     row = replay.json()
     assert (row["start_at"], row["end_at"]) == (DAY["start_at"], DAY["end_at"])
@@ -162,7 +162,7 @@ def test_all_day_list_patch_and_repost(client):
     assert client.get(API, params=bounds).json() == [row]
 
     # Metadata from another copy cannot set the database ID or audit fields.
-    copied = client.post(API, json={**listed, "id": 991, "created_at": "ignored", "external_id": None})
+    copied = client.post(API, json={**{k: v for k, v in listed.items() if k != "hidden"}, "id": 991, "created_at": "ignored", "external_id": None})
     assert copied.status_code == 201
     assert copied.json()["id"] not in (991, listed["id"])
     assert copied.json()["created_at"] != "ignored"
@@ -202,3 +202,39 @@ def test_mixed_meetings_sort_by_instant_then_id(client):
 ])
 def test_invalid_all_day_bounds(client, change):
     assert client.post(API, json={**DAY, **change}).status_code == 422
+
+
+def test_hidden_patch_list_and_upsert_preserve_visibility(client):
+    body = {**TIMED, "external_id": "paper-review"}
+    original = client.post(API, json=body).json()
+    path = f"{API}/{original['id']}"
+    assert original["hidden"] is False
+    hidden = client.patch(path, json={"hidden": True})
+    assert hidden.status_code == 200 and hidden.json()["hidden"] is True
+    assert client.patch(path, json={"hidden": True}).json() == hidden.json()
+    assert client.get(API, params=BOUNDS).json() == [hidden.json()]
+    replacement = client.post(API, json={**body, "title": "Sprint planning"})
+    assert replacement.status_code == 200 and replacement.json()["hidden"] is True
+    assert client.patch(path, json={"notes": "Paper samples"}).json()["hidden"] is True
+    assert client.post(API, json={**body, "hidden": False}).status_code == 422
+    assert client.post(API, json={**TIMED, "hidden": True}).status_code == 422
+    assert client.get(API, params=BOUNDS).json()[0]["hidden"] is True
+    restored = client.patch(path, json={"hidden": False})
+    assert restored.status_code == 200 and restored.json()["hidden"] is False
+    assert client.patch(f"{API}/999", json={"hidden": True}).status_code == 404
+
+
+@pytest.mark.parametrize("body", [
+    {"hidden": value} for value in (None, 0, 1, "true", "false", [], {})
+] + [{"hidden": True, "title": "Design review"}, {"hidden": False, "extra": True}])
+def test_hidden_patch_strict_boolean_and_no_extra_fields(client, body):
+    row = client.post(API, json=TIMED).json()
+    assert client.patch(f"{API}/{row['id']}", json=body).status_code == 422
+    assert client.get(API, params=BOUNDS).json() == [row]
+
+
+def test_visibility_schema_requires_hidden():
+    from pydantic import ValidationError
+    from todo_v2.meetings import MeetingVisibility
+    with pytest.raises(ValidationError):
+        MeetingVisibility.model_validate({})

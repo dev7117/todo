@@ -1,13 +1,14 @@
-export type Meeting = { id: number; title: string; start_at: string; end_at: string; all_day: boolean };
+export type Meeting = { id: number; title: string; start_at: string; end_at: string; all_day: boolean; hidden: boolean };
 export type Timed = { id: number; title: string; start: number; end: number };
 export type BarDay = { day: string; tz: string };
 export const hour = 3_600_000;
 const dateStep = 24 * hour;
 
-export function meetingWindow({ day, tz }: BarDay) {
+export function meetingWindow({ day, tz }: BarDay, offsetDays = 0) {
   // Wall-clock arithmetic on the server's date. Interpret each boundary in its
   // own zone offset so a DST transition can produce a 23- or 25-hour day.
-  const midnight = Date.parse(day + "T00:00:00Z");
+  const midnight = Date.parse(day + "T00:00:00Z") + offsetDays * dateStep;
+  day = new Date(midnight).toISOString().slice(0, 10);
   const wallClock = new Intl.DateTimeFormat("en-US", {
     timeZone: tz, year: "numeric", month: "numeric", day: "numeric",
     hourCycle: "h23", hour: "numeric", minute: "numeric", second: "numeric",
@@ -29,7 +30,9 @@ export function meetingWindow({ day, tz }: BarDay) {
   const ticks = [...new Set(Array.from({ length: 25 }, (_, i) => tickAt(i + 4)).flat())]
     .filter(at => at >= days[0] && at <= days[1]).sort((a, b) => a - b);
   const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone: tz, ...options }).format;
-  return { day, days, ticks, morning: tickAt(7)[0], evening: tickAt(19)[0],
+  const label = offsetDays === 0 ? "Today" : offsetDays === 1 ? "Tomorrow" : offsetDays === -1 ? "Yesterday"
+    : format({ weekday: "short", month: "short", day: "numeric" })(days[0]);
+  return { day, label, days, ticks, morning: tickAt(7)[0], evening: tickAt(19)[0],
     time: format({ hour: "numeric", minute: "2-digit", hour12: true }),
     hourLabel: format({ hour: "numeric", hour12: true }), weekday: format({ weekday: "short" }) };
 }
@@ -38,11 +41,15 @@ export type MeetingWindow = ReturnType<typeof meetingWindow>;
 export function schedule(window: MeetingWindow, rows: Meeting[]) {
   // The API orders by start, then numeric ID. Keeping that order makes the
   // earliest start (lowest ID on a tie) win while several meetings are live.
-  const timed = rows.filter(m => !m.all_day).map(m => ({
+  const timed = rows.filter(m => !m.hidden && !m.all_day).map(m => ({
     id: m.id, title: m.title, start: Date.parse(m.start_at), end: Date.parse(m.end_at),
   }));
-  const allDay = rows.filter(m => m.all_day && m.start_at <= window.day && window.day < m.end_at);
+  const allDay = rows.filter(m => !m.hidden && m.all_day && m.start_at <= window.day && window.day < m.end_at);
   return { window, allDay, timed };
+}
+export function onViewedDay(window: MeetingWindow, m: Meeting) {
+  return m.all_day ? m.start_at <= window.day && window.day < m.end_at
+    : Date.parse(m.start_at) < window.days[1] && Date.parse(m.end_at) > window.days[0];
 }
 export type Schedule = ReturnType<typeof schedule>;
 
