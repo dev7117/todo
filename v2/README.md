@@ -340,9 +340,12 @@ Board cards show initials derived from the bot slug and the model slug, includin
 after completion. Enter either slug in the task editor, or PATCH `agent` or
 `model` on `/api/tasks/{id}`. Each slug accepts 1–32 lowercase ASCII letters,
 digits, or hyphens, such as `atlas-finch` or `alpha-2`. To clear a field, leave
-it blank in the editor or send JSON null. Omitted fields keep their values.
+it blank in the editor or send JSON null or `""` in a PATCH. The four-letter
+string `"null"` is a valid slug. Omitted fields keep their values.
 Changes appear in task history.
 
 MCP `create_task` accepts optional `agent` and `model` slugs. For an existing
 personal task, use `update_task` with its `task_id` and the fields to set or
-clear. Both tools use the existing bearer credential. Attribution is self-reported.
+clear. Both tools accept JSON null or `""` to clear attribution. Omitting a field
+on `update_task` preserves its value. Both tools use the existing bearer credential.
+Attribution is self-reported.

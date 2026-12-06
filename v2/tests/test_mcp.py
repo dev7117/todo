@@ -292,22 +292,29 @@ def test_limit_contract(client, name, arguments, default, maximum):
 
 
 def test_task_attribution(client):
-    task = call(client, "create_task", title="Fold the cloud sail", agent="paper-finch-1", model="null")
+    task = call(client, "create_task", title="Fold the cloud sail", agent="paper-finch-1", model="a" * 32)
     args = {"task_id": task["id"]}
-    assert (task["agent"], task["model"]) == ("paper-finch-1", "null")
+    assert (task["agent"], task["model"]) == ("paper-finch-1", "a" * 32)
     assert call(client, "update_task", **args) == task
-    updated = call(client, "update_task", **args, agent="j", model="7" * 32)
-    assert (updated["agent"], updated["model"]) == ("j", "7" * 32)
+    updated = call(client, "update_task", **args, agent="paper-quill", model="7" * 32)
+    assert (updated["agent"], updated["model"]) == ("paper-quill", "7" * 32)
     for field in ("agent", "model"):
-        for slug in ("Quill", "paper finch", "q" * 33, ""):
+        for slug in ("Quill", "paper finch", "q" * 33):
             assert field in tool_error(client, "update_task", **args, **{field: slug})
             assert field in tool_error(client, "create_task", title="Cloud spool", **{field: slug})
     assert "status" in tool_error(client, "update_task", **args, agent=None, status="done")
     for scope in ({"area": "work"}, {"customer": "Cloud loom"}):
         assert "Work items" in tool_error(client, "update_task", **args, agent=None, **scope)
+    for invalid_id in ("1", True, 0):
+        assert "task_id" in tool_error(client, "update_task", task_id=invalid_id, agent=None)
     assert call(client, "get_task", **args) == updated
-    cleared = call(client, "update_task", **args, agent=None)
-    assert (cleared["agent"], cleared["model"]) == (None, "7" * 32)
-    assert call(client, "update_task", **args, model=None)["model"] is None
+    for clear in (None, ""):
+        fresh = call(client, "create_task", title="Paper loom", agent=clear, model=clear)
+        assert (fresh["agent"], fresh["model"]) == (None, None)
+        assigned = call(client, "update_task", **args, agent="paper-quill", model="null")
+        assert (assigned["agent"], assigned["model"]) == ("paper-quill", "null")
+        cleared = call(client, "update_task", **args, agent=clear)
+        assert (cleared["agent"], cleared["model"]) == (None, "null")
+        assert call(client, "update_task", **args, model=clear)["model"] is None
     del client.headers["Authorization"]
     assert rpc(client, "tools/call", name="update_task", arguments={**args, "agent": "atlas"}).status_code == 401

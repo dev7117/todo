@@ -32,7 +32,7 @@ Customer = Annotated[str, Field(max_length=0, description="Omit or leave empty f
 # The SDK pre-parses JSON-looking strings on union annotations. Keep a string
 # annotation so the valid slug "null" reaches the validator as literal text.
 NullableSlug = Annotated[str, PlainValidator(
-    TypeAdapter(tasks.Slug | None).validate_python, json_schema_input_type=tasks.Slug | None,
+    TypeAdapter(tasks.AttributionSlug).validate_python, json_schema_input_type=tasks.AttributionSlug,
 )]
 
 
@@ -50,6 +50,9 @@ class PersonalTool(Tool):
             raise ToolError("Work items aren't stored in this app.")
         if area != "personal":
             raise ToolError("Invalid area. Use 'personal' or omit the argument.")
+        for field in ("agent", "model"):
+            if field in arguments and arguments[field] is None:
+                arguments = {**arguments, field: ""}
         return await super().run(arguments, context, convert_result=convert_result)
 
 
@@ -197,9 +200,9 @@ def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork
             return tasks.insert_task(conn, tasks.CreateTask(title=title, notes=notes), local_date(), agent=agent, model=model)
 
     @tool(WRITE)
-    def update_task(task_id: int, agent: NullableSlug = MISSING, model: NullableSlug = MISSING,
+    def update_task(task_id: tasks.Parent, agent: NullableSlug = MISSING, model: NullableSlug = MISSING,
                     area: Area = "personal", customer: Customer | None = None) -> dict[str, Any]:
-        """Set bot or model slugs. Omit a field to preserve it, or pass null to clear it."""
+        """Set bot or model slugs. Omit a field to preserve it. Pass JSON null or an empty string to clear it. The string "null" is a slug."""
         fields = {key: value for key, value in (("agent", agent), ("model", model)) if value is not MISSING}
         try:
             return tasks.edit(db_path, task_id, tasks.EditTask(**fields), local_date())

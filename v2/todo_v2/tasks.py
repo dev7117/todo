@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, StringConstraints, field_validator
 
 from .db import connect, now
 
@@ -14,6 +14,9 @@ TASK_COLUMNS = "id, title, notes, status, parent_id, project_id, created_at, upd
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Slug = Annotated[str, StringConstraints(strict=True, pattern=r"^[a-z0-9-]{1,32}$")]
+AttributionSlug = Annotated[Slug | None, BeforeValidator(
+    lambda value: None if value == "" else value, json_schema_input_type=Slug | Literal[""] | None,
+)]
 Status = Literal["todo", "planning", "in_progress", "waiting", "done", "cancelled"]
 Parent = Annotated[int, Field(strict=True, gt=0)]
 
@@ -28,8 +31,8 @@ class CreateTask(BaseModel):
 
 class EditTask(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    agent: Slug | None = None
-    model: Slug | None = None
+    agent: AttributionSlug = None
+    model: AttributionSlug = None
     title: Title | None = None
     notes: str | None = None
     status: Status | None = None

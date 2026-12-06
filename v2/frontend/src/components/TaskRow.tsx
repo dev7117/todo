@@ -219,7 +219,7 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
                   {history.map((entry) => <li key={entry.id} className="[overflow-wrap:anywhere]">
                     <time dateTime={entry.timestamp} className="mr-2 text-xs text-muted">{new Date(entry.timestamp).toLocaleString()}</time>
                     {entry.field === "create" ? "Created task" : <span>
-                      {entry.field === "today_on" ? "Today" : entry.field === "project_id" ? "Project" : entry.field === "parent_id" ? "Parent" : entry.field[0].toUpperCase() + entry.field.slice(1)}:
+                      {entry.field === "agent" ? "Bot" : entry.field === "today_on" ? "Today" : entry.field === "project_id" ? "Project" : entry.field === "parent_id" ? "Parent" : entry.field[0].toUpperCase() + entry.field.slice(1)}:
                       {" "}{historyValue(entry, entry.old_value)} → {historyValue(entry, entry.new_value)}
                     </span>}
                   </li>)}
