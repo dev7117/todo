@@ -60,6 +60,10 @@ def linked_issues(body: str, repo: str) -> list[int]:
 def attribution_candidates(raw: dict) -> set[str]:
     candidates = {(raw.get("user") or {}).get("login", "").lower()}
     for line in (raw.get("body") or "").splitlines():
+        agent_line = re.fullmatch(r"agent:\s*([a-z0-9-]{1,32})", line.strip().lower())
+        if agent_line:
+            candidates.add(agent_line.group(1))
+            continue
         trailer = re.fullmatch(r"Co-authored-by:[ \t]+([^<>]+?)\s+<([^<>@\s]+)@[^<>@\s]+>\s*", line, re.I)
         if trailer:
             name, local = trailer.groups()

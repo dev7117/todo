@@ -4,10 +4,12 @@ import { ArrowUpRight, GitPullRequest, CircleDot, RefreshCw } from "lucide-react
 import { BotAvatar } from "../components/TaskAttribution";
 import { statuses, type Task } from "../lib/tasks";
 
+type BotTask = Pick<Task, "id" | "title" | "status" | "model" | "project_id"> & { parent_title: string | null };
+
 interface Bot {
   agent: string;
   last_touched_at: string;
-  tasks: Pick<Task, "id" | "title" | "status" | "model" | "project_id">[];
+  tasks: BotTask[];
 }
 
 export interface AgentItem {
@@ -156,6 +158,7 @@ function BotCard({ bot, prs, now, githubPending }: { bot: Bot; prs: AgentItem[];
     {bot.tasks.length > 0 && <ul aria-label="In-flight tasks" className="mt-3 space-y-2 border-t border-edge pt-3">
       {bot.tasks.map(task => <li key={task.id}>
         <a data-app-link href={`/tasks/${task.id}`} className="text-sm font-medium hover:underline">{task.title}</a>
+        {task.parent_title && <span className="block text-xs text-muted">Subtask of {task.parent_title}</span>}
         <div className="text-xs text-muted">{statuses[task.status]}{task.model && ` · ${task.model}`}</div>
       </li>)}
     </ul>}
@@ -209,6 +212,12 @@ export default function AgentsPage({ work }: { work: ReturnType<typeof useAgentW
           {cooldown > 0 && <p className="mt-1 text-xs text-faint">Available in {cooldown}s</p>}
         </div>
       </header>
+      {data?.configured && <section aria-labelledby="waiting-title" className="mb-8">
+        <h2 id="waiting-title" className="section-title mb-3 flex items-center gap-2">Waiting on you <span className="tag tabular">{data.waiting_on_dev.length}</span></h2>
+        <div className="well">
+          {data.waiting_on_dev.length ? <Rows items={data.waiting_on_dev} now={now} /> : <p className="p-5 text-sm text-muted">Nothing waiting on you.</p>}
+        </div>
+      </section>}
       <section aria-label="Bots" className="mb-8">
         {botError && <p role="alert" className="mb-3 text-sm text-danger">{botError}</p>}
         {bots?.length ? <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -226,12 +235,6 @@ export default function AgentsPage({ work }: { work: ReturnType<typeof useAgentW
           <p className="mt-2 text-sm text-muted">Pull requests and issues will appear here when GitHub is connected.</p>
         </section>
       ) : <>
-        <section aria-labelledby="waiting-title" className="mb-8">
-          <h2 id="waiting-title" className="section-title mb-3 flex items-center gap-2">Waiting on you <span className="tag tabular">{data.waiting_on_dev.length}</span></h2>
-          <div className="well">
-            {data.waiting_on_dev.length ? <Rows items={data.waiting_on_dev} now={now} /> : <p className="p-5 text-sm text-muted">Nothing waiting on you.</p>}
-          </div>
-        </section>
         <div className="space-y-8">
           {groups.map((group) => <section key={group.repo} aria-label={group.repo}>
             <h2 className="section-title mb-3">{group.repo}</h2>

@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from todo_v2 import config, migrate
-from todo_v2.agent_work import AgentWork, Response, approved, ci_state, iso, linked_issues, project
+from todo_v2.agent_work import AgentWork, Response, approved, attribution_candidates, ci_state, iso, linked_issues, project
 from todo_v2.app import create_app
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures/github/responses.json").read_text())
@@ -401,8 +401,10 @@ def test_recent_bots_and_all_their_in_flight_tasks(tmp_path):
         assert "legacy_id" not in response.text
         assert response.json() == [
             {"agent": "atlas-finch", "last_touched_at": iso(NOW - 28 * 86400), "tasks": [
-                {"id": 1, "title": "Gather seeds 1", "model": "paper", "status": "in_progress", "project_id": None},
-                {"id": 2, "title": "Gather seeds 2", "model": "paper", "status": "waiting", "project_id": None},
+                {"id": 1, "title": "Gather seeds 1", "model": "paper", "status": "in_progress",
+                 "project_id": None, "parent_title": None},
+                {"id": 2, "title": "Gather seeds 2", "model": "paper", "status": "waiting",
+                 "project_id": None, "parent_title": "Gather seeds 1"},
             ]},
             {"agent": "harbor-lynx", "last_touched_at": iso(NOW - 29 * 86400), "tasks": []},
             {"agent": "quill-wren", "last_touched_at": iso(NOW - 30 * 86400), "tasks": []},
@@ -411,23 +413,34 @@ def test_recent_bots_and_all_their_in_flight_tasks(tmp_path):
         assert not fake.calls
 
 
+def test_agent_trailer_requires_a_complete_valid_slug():
+    body = "\r\n".join([
+        "Co-authored-by: Quill Wren <quill-wren@example.invalid>",
+        "  Agent:  EmBeR-OtTeR  ", "Agent: ", "Agent: harbor lynx", "Agent: cedar!",
+        "Suggested Agent: moss-kite", "Agent: " + "a" * 33,
+    ])
+    assert attribution_candidates({"user": {"login": "Atlas-Finch"}, "body": body}) == {
+        "atlas-finch", "quill-wren", "ember-otter",
+    }
+
+
 def test_pr_attribution_exposes_only_matching_slugs(tmp_path, monkeypatch):
     cfg, fake, _, reader = setup_reader(tmp_path)
     pr = fake.data["/repos/example/repo-a/pulls/11"]
     pr["user"]["login"] = "Atlas-Finch"
-    pr["body"] = ("Private draft notes. Refs #1\r\n\r\n"
+    pr["body"] = ("Private draft notes. Refs #1\r\n\r\nAgent: EmBeR-OtTeR\r\nAgent: moss-kite\r\n"
                   "Co-authored-by: Quill Wren <unused@example.invalid>\r\n"
                   "Co-authored-by: Another Contributor <HARBOR-LYNX@example.invalid>\r\n"
                   "Co-authored-by: Quill Wren <quill-wren@example.invalid>\r\n")
     reader.refresh()
     monkeypatch.setattr(reader, "start", lambda: None)
     with TestClient(create_app(cfg, agent_work=reader, clock=lambda: datetime.fromtimestamp(NOW, timezone.utc))) as client:
-        seed_bot_tasks(cfg, [(s, "done", 2, None) for s in ("atlas-finch", "quill-wren", "harbor-lynx")])
+        seed_bot_tasks(cfg, [(s, "done", 2, None) for s in ("atlas-finch", "quill-wren", "harbor-lynx", "ember-otter")])
         for response in (client.get("/api/agent-work"), client.post("/api/agent-work/refresh")):
             assert response.status_code == 200
             roots = response.json()["repos"][0]["items"]
             prs = {pr["number"]: pr for item in roots for pr in ([item] if item["kind"] == "pr" else item["prs"])}
-            assert prs[11]["bots"] == ["atlas-finch", "harbor-lynx", "quill-wren"]
+            assert prs[11]["bots"] == ["atlas-finch", "ember-otter", "harbor-lynx", "quill-wren"]
             assert prs[12]["bots"] == []
             for private in ("legacy_id", '"body"', "_candidates", "Private draft notes", "@example.invalid", "unused"):
                 assert private not in response.text

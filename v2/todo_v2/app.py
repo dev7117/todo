@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from mcp.server.streamable_http_manager import StreamableHTTPASGIApp
 from starlette.routing import Route
 
-from . import agents as bot_roster
+from . import roster
 from .db import connect
 
 from . import __version__, bar, config, from_v1, tasks, migrate, projects, ideas, blocks, search
@@ -75,11 +75,11 @@ def create_app(cfg: config.Config | None = None, *, agent_work: AgentWork | None
 
     @app.get("/api/agents")
     def agent_cards() -> list[dict]:
-        return bot_roster.cards(cfg.db_path, clock())
+        return roster.cards(cfg.db_path, clock())
 
     @app.get("/api/agent-work")
     def agent_work_payload() -> dict:
-        slugs = bot_roster.recent_slugs(cfg.db_path, clock()) if agents.configured else set()
+        slugs = roster.recent_slugs(cfg.db_path, clock()) if agents.configured else set()
         return agents.payload(slugs)
 
     @app.post("/api/agent-work/refresh")

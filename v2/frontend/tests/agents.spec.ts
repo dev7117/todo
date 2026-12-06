@@ -10,10 +10,10 @@ test.afterAll(async () => { await server?.close(); });
 
 async function openAgents(page: Page, configured = true) {
   const stamp = new Date(Date.now() - 3 * 86400_000).toISOString();
-  const bots = ["atlas-finch", "my bot", "quill"].map((agent, index) => ({
+  const bots = ["atlas-finch", "my-bot", "quill"].map((agent, index) => ({
     agent, last_touched_at: stamp, tasks: index === 0 ? [
-      { id: 7, title: "Fold the lanterns", status: "in_progress", model: "paper", project_id: null },
-      { id: 8, title: "Choose the ribbon", status: "waiting", model: null, project_id: 1 },
+      { id: 7, title: "Fold the lanterns", status: "in_progress", model: "paper", project_id: null, parent_title: null },
+      { id: 8, title: "Choose the ribbon", status: "waiting", model: null, project_id: 1, parent_title: "Prepare the decorations" },
     ] : [],
   }));
   const repo = "example-org/garden-notes";
@@ -21,7 +21,7 @@ async function openAgents(page: Page, configured = true) {
     number, title, repo, kind: "issue", state: "issue open", url: `https://github.com/${repo}/issues/${number}`,
     updated_at: stamp, author: "fern", ci: "absent", waiting_on_dev: false, prs: [],
   });
-  const pr = { ...issue(4, "Add the lantern guide"), kind: "pr", state: "in review", bots: ["atlas-finch", "my bot"],
+  const pr = { ...issue(4, "Add the lantern guide"), kind: "pr", state: "in review", bots: ["atlas-finch", "my-bot"],
     url: `https://github.com/${repo}/pull/4` };
   const flagged = { ...issue(2, "Pick a paper weight"), waiting_on_dev: true };
   const items = [issue(1, "Plan the autumn series"), flagged, { ...issue(3, "Print lantern guides"), prs: [pr] },
@@ -47,9 +47,10 @@ test("bot cards show shared initials, current work, and idle time", async ({ pag
   expect(color).not.toBe("rgba(0, 0, 0, 0)");
   await expect(card.getByRole("link", { name: "Fold the lanterns" })).toHaveAttribute("href", "/tasks/7");
   await expect(card).toContainText("In progress · paper");
+  await expect(card.getByRole("listitem").filter({ hasText: "Choose the ribbon" })).toContainText("Subtask of Prepare the decorations");
   await expect(card).toContainText("Waiting");
   await expect(card.getByRole("link", { name: "Add the lantern guide" })).toHaveCount(1);
-  const coauthor = page.getByRole("article", { name: "my bot" });
+  const coauthor = page.getByRole("article", { name: "my-bot" });
   await expect(coauthor.getByText("MB", { exact: true })).toBeVisible();
   await expect(coauthor).toContainText("1 open PR");
   const idle = page.getByRole("article", { name: "quill" });
@@ -70,6 +71,10 @@ test("only unlinked, unflagged issues collapse under Backlog", async ({ page }) 
   await expect(repo).not.toContainText("Plan the autumn series");
   const waiting = page.getByRole("region", { name: /Waiting on you/ });
   await expect(waiting).toContainText("Pick a paper weight");
+  const regions = page.getByRole("main").getByRole("region");
+  await expect(regions.nth(0)).toHaveAccessibleName(/Waiting on you/);
+  await expect(regions.nth(1)).toHaveAccessibleName("Bots");
+  await expect(regions.nth(2)).toHaveAccessibleName("example-org/garden-notes");
   const backlog = page.locator("details").filter({ has: page.locator("summary", { hasText: "Backlog" }) });
   const summary = backlog.locator("summary");
   await expect(summary).toHaveText("Backlog (1)");
