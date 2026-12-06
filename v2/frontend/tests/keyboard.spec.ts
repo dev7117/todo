@@ -22,6 +22,12 @@ test.beforeEach(async ({ page }) => {
     { ...seed(8, "Audit shelves", "done"), project_id: 2, completed_at: ago(40) },
     { ...seed(9, "Proof title"), parent_id: 1 }, seed(10, "Retire catalog", "cancelled"),
   ];
+  const projects = ["Library", "Archive", "Lantern index", "Almanac", "Print shelf",
+    ...Array.from({ length: 12 }, (_, i) => `Folio ${i + 1}`)].map((title, i) => ({
+    id: i + 1, title, status: ["active", "active", "done", "archived", "paused"][i] ?? "active",
+    progress: { done: 0, total: 2, percent: 0 },
+  }));
+  tasks[3].project_id = 3;
   await page.route("**/api/**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
@@ -30,12 +36,17 @@ test.beforeEach(async ({ page }) => {
       const task = seed(tasks.length + 1, req.postDataJSON().title);
       tasks.push(task); json = task;
     } else if (path === "/api/tasks") json = tasks;
-    else if (req.method() === "PATCH") {
+    else if (path === "/api/projects") json = projects;
+    else if (path.startsWith("/api/projects/")) {
+      const project = projects.find(p => p.id === Number(path.split("/").pop()))!;
+      if (req.method() === "PATCH") Object.assign(project, req.postDataJSON());
+      json = { ...project, tasks: tasks.filter(task => task.project_id === project.id) };
+    } else if (req.method() === "PATCH") {
       const task = tasks.find((row) => row.id === Number(path.split("/").pop()));
       const { today, ...fields } = req.postDataJSON();
       if (fields.status === "done") fields.completed_at = ago(0);
       json = Object.assign(task!, fields, today === undefined ? {} : { is_today: today });
-    } else if (path === "/api/projects") json = ["Library", "Archive"].map((title, i) => ({ id: i + 1, title, status: "active", progress: { done: 0, total: 2, percent: 0 } }));
+    }
     else if (path === "/api/agent-work") json = { waiting_on_dev: [] };
     else if (path === "/api/from-v1") json = { enabled: false, items: [] };
     await route.fulfill({ json });
@@ -235,31 +246,44 @@ test("board filters combine, survive reload and clear back to defaults", async (
   const done = board.getByRole("region", { name: "Done", exact: true });
   await expect(done.getByRole("button")).toHaveCount(1);
   await expect(board.getByText("Subtask of Draft")).toHaveCount(0);
-  await page.getByLabel("Show subtasks").check();
+  const filtersButton = page.getByRole("button", { name: "Filters", exact: true });
+  const projectsButton = page.getByRole("button", { name: /^Projects/ });
+  await filtersButton.click();
+  await page.getByRole("menuitemcheckbox", { name: "Show subtasks" }).click();
   await expect(board.getByText("Subtask of Draft")).toBeVisible();
-  await page.getByLabel("Show cancelled").check();
+  await page.getByRole("menuitemcheckbox", { name: "Show cancelled" }).click();
   await expect(board.getByText("Retire catalog")).toBeVisible();
-  await page.getByLabel("Done window").selectOption("all");
+  await page.getByRole("menuitemradio", { name: "All time" }).click();
   await expect(done.getByRole("button")).toHaveCount(3);
-  await page.getByLabel("Done window").selectOption("30");
+  await page.getByRole("menuitemradio", { name: "Last 30 days" }).click();
   await expect(done.getByRole("button")).toHaveCount(2);
-  const projects = page.getByRole("group", { name: "Filter by project" });
+  await projectsButton.click();
+  const projects = page.getByRole("menu", { name: "Projects" });
   await projects.getByText("Library").click();
   await expect(done.getByRole("button")).toHaveCount(1);
   await projects.getByText("No project").click();
   await page.getByRole("searchbox", { name: "Filter tasks" }).fill("annex");
-  await page.getByLabel("On Today only").check();
+  await filtersButton.click();
+  await page.getByRole("menuitemcheckbox", { name: "On Today only" }).click();
   const url = page.url();
+  expect([...new URL(url).searchParams].sort()).toEqual([
+    ["q", "annex"], ["project", "1"], ["project", "none"], ["cancelled", "1"],
+    ["today", "1"], ["subtasks", "1"], ["done", "30"],
+  ].sort());
   await page.reload(); await expect(page).toHaveURL(url);
   await expect(board.getByRole("button")).toHaveCount(2);
   await expect(done.getByText("Shelve returns")).toBeVisible();
   await expect(done.getByText("Order labels")).toBeVisible();
-  await expect(projects.getByText("Library")).toHaveAttribute("aria-pressed", "true");
-  await expect(projects.getByText("No project")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByLabel("Show subtasks")).toBeChecked();
-  await expect(page.getByLabel("Show cancelled")).toBeChecked();
-  await expect(page.getByLabel("On Today only")).toBeChecked();
-  await expect(page.getByLabel("Done window")).toHaveValue("30");
+  await expect(projectsButton).toHaveAccessibleName("Projects 2");
+  await projectsButton.click();
+  await expect(projects.getByRole("menuitemcheckbox", { name: "Library" })).toBeChecked();
+  await expect(projects.getByRole("menuitemcheckbox", { name: "No project" })).toBeChecked();
+  await filtersButton.click();
+  await expect(page.getByRole("menuitemcheckbox", { name: "Show subtasks" })).toBeChecked();
+  await expect(page.getByRole("menuitemcheckbox", { name: "Show cancelled" })).toBeChecked();
+  await expect(page.getByRole("menuitemcheckbox", { name: "On Today only" })).toBeChecked();
+  await expect(page.getByRole("menuitemradio", { name: "Last 30 days" })).toBeChecked();
+  await page.keyboard.press("Escape");
   const search = page.getByRole("searchbox", { name: "Filter tasks" });
   await expect(search).toHaveValue("annex");
   await search.fill(""); await search.pressSequentially("hljkxs");
@@ -273,4 +297,135 @@ test("board filters combine, survive reload and clear back to defaults", async (
   await expect(board.getByText("Selected")).toHaveCount(0);
   await expect(board.getByText("Subtask of Draft")).toHaveCount(0);
   await expect(board.getByRole("region", { name: "Cancelled" })).toHaveCount(0);
+});
+
+test("toolbar menus trap focus, own shortcuts and dismiss before clearing selection", async ({ page }) => {
+  await page.goto(new URL("/tasks?q=Draft&today=1", page.url()).href);
+  const card = page.getByRole("button", { name: /^Draft / });
+  await card.focus();
+  await page.keyboard.press("x");
+  for (const name of ["Projects", "Filters"]) {
+    const trigger = page.getByRole("button", { name, exact: true });
+    const menu = page.getByRole("menu", { name });
+    await trigger.focus();
+    for (const key of ["Enter", "Space", "ArrowUp", "ArrowDown"]) {
+      await page.keyboard.press(key);
+      const items = menu.locator("button");
+      await expect(key === "ArrowUp" ? items.last() : items.first()).toBeFocused();
+      if (key === "ArrowUp") await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Shift+Tab");
+      await expect(items.last()).toBeFocused();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("ArrowDown");
+      await expect(items.nth(1)).toBeFocused();
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("?");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      await expect(card).toContainText("Selected");
+      await expect(page.getByLabel("Filter tasks")).toHaveValue("Draft");
+      await expect(page).toHaveURL(/q=Draft&today=1$/);
+    }
+    await page.keyboard.press("?");
+    await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("finished projects stay on cards and in their current choices", async ({ page }) => {
+  const base = page.url();
+  const go = (path: string) => page.goto(new URL(path, base).href);
+  await go("/projects");
+  const heading = (name: string) => page.getByRole("heading", { name, exact: true });
+  await expect(heading("Print shelf")).toBeVisible();
+  await expect(heading("Lantern index")).toHaveCount(0);
+  await expect(heading("Almanac")).toHaveCount(0);
+  const showDone = page.getByLabel("Show done");
+  await showDone.check();
+  await page.reload();
+  await expect(showDone).toBeChecked();
+  await expect(heading("Lantern index")).toBeVisible();
+  await expect(heading("Almanac")).toBeVisible();
+  await showDone.uncheck();
+  await heading("Library").click();
+  await page.getByRole("button", { name: "Mark done" }).click();
+  await expect(page.locator("main header").getByText("Done", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "← Projects" }).click();
+  await expect(heading("Print shelf")).toBeVisible();
+  await expect(heading("Library")).toHaveCount(0);
+
+  await go("/projects/3");
+  await expect(heading("Lantern index")).toBeVisible();
+  const picker = page.getByLabel("Project for Sort donations");
+  await expect(picker).toHaveValue("3");
+  await expect(picker.getByRole("option", { name: "Lantern index" })).toHaveCount(1);
+  await expect(picker.getByRole("option", { name: "Almanac" })).toHaveCount(0);
+  await expect(picker.getByRole("option", { name: "Library" })).toHaveCount(0);
+  await expect(picker.getByRole("option", { name: "Print shelf" })).toHaveCount(1);
+
+  await go("/tasks");
+  const card = page.getByRole("button", { name: /^Sort donations / });
+  await expect(card).toContainText("Lantern index");
+  await card.focus();
+  await command(page, "Move to project");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", { name: "Lantern index" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Almanac" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Library" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Print shelf" })).toBeVisible();
+  await go("/?project=4&q=folio&today=1&subtasks=1&cancelled=1&done=all");
+  await expect(page).toHaveURL(/\/tasks\?project=4&q=folio&today=1&subtasks=1&cancelled=1&done=all$/);
+  await expect(page.getByLabel("Filter tasks")).toHaveValue("folio");
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  const flags = page.getByRole("menuitemcheckbox");
+  await expect(flags).toHaveCount(3);
+  for (const flag of await flags.all()) await expect(flag).toBeChecked();
+  await expect(page.getByRole("menuitemradio", { name: "All time" })).toBeChecked();
+  await page.getByRole("button", { name: "Projects 1" }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitemcheckbox", { name: "Almanac" })).toBeChecked();
+  await expect(menu.getByText("Lantern index")).toHaveCount(0);
+  await expect(menu.getByText("Print shelf")).toBeVisible();
+  await menu.getByText("Almanac").click();
+  await expect(menu.getByText("Almanac")).toHaveCount(0);
+});
+
+for (const width of [1280, 390]) test.describe(`filter layout at ${width}px`, () => {
+  test.use({ viewport: { width, height: 844 }, hasTouch: width === 390 });
+  test("many projects fit the toolbar and menus stay inside the viewport", async ({ page }) => {
+    await page.getByRole("link", { name: "Tasks", exact: true }).click();
+    const bar = page.getByRole("group", { name: "Board filters" });
+    const clear = bar.getByRole("button", { name: "Clear filters" });
+    await expect(clear).toHaveCount(0);
+    const projects = bar.getByRole("button", { name: /^Projects/ });
+    const filters = bar.getByRole("button", { name: "Filters", exact: true });
+    const search = bar.getByRole("searchbox");
+    const tap = async (control: typeof projects) => width === 390 ? control.tap() : control.click();
+    const bounds = await Promise.all([search, projects, filters].map(locator => locator.boundingBox()));
+    const centers = bounds.map(box => box!.y + box!.height / 2);
+    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(2);
+    for (const trigger of [projects, filters]) {
+      await tap(trigger);
+      const menu = bar.getByRole("menu");
+      await expect(menu).toBeVisible();
+      const box = (await menu.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect(box.y + box.height).toBeLessThanOrEqual(844);
+      const option = menu.getByRole("menuitemcheckbox").first();
+      if (width === 390) {
+        expect((await option.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        expect((await trigger.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+      await tap(option);
+      await tap(page.getByRole("heading", { name: "Tasks", exact: true }));
+      await expect(menu).toHaveCount(0);
+    }
+    expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(width === 390 ? 100 : 40);
+    await tap(bar.getByRole("button", { name: "Remove No project filter" }));
+    await tap(bar.getByRole("button", { name: "Remove On Today only filter" }));
+    await expect(clear).toHaveCount(0);
+  });
 });

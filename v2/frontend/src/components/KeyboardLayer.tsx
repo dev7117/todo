@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { isOpenProject } from "../lib/projects";
 import { X } from "lucide-react";
 import { composing, type KeyboardRow, type KeyboardScope, shortcutBlocked, TaskKeyboard, visibleRows } from "../lib/taskKeyboard";
 import { request, statuses, type Status } from "../lib/tasks";
@@ -211,7 +212,11 @@ export default function KeyboardLayer({ children, navigate }: { children: (showS
     for (const [status, label] of Object.entries(statuses)) action(label, () => void apply({ status }, label));
   } else if (mode === "project") {
     action("No project", () => void apply({ project_id: null }, "Removed project"));
-    for (const project of scope.list?.projects ?? []) action(project.title, () => void apply({ project_id: project.id }, project.title), String(project.id));
+    const chosen = new Set(rows.map(row => row.task.project_id));
+    for (const project of scope.list?.projects ?? []) {
+      if (isOpenProject(project) || chosen.has(project.id))
+        action(project.title, () => void apply({ project_id: project.id }, project.title), String(project.id));
+    }
   }
   const matches = actions.filter(({ label }) => label.toLowerCase().includes(query.trim().toLowerCase()));
 

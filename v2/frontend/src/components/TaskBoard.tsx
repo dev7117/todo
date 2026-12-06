@@ -2,6 +2,7 @@ import { useContext, useLayoutEffect, useState, type ReactNode } from "react";
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors,
   type CollisionDetection, type DragEndEvent } from "@dnd-kit/core";
 import { Check, GripVertical, ListChecks, Sun } from "lucide-react";
+import BoardFilters from "./BoardFilters";
 import { AttributionChips } from "./TaskAttribution";
 import { TaskKeyboard, useKeyboardRow } from "../lib/taskKeyboard";
 import type { Project } from "../lib/projects";
@@ -146,30 +147,7 @@ export default function TaskBoard({ tasks, projects, navigate, refreshAfterMove 
     navigate(location.pathname + (filters.size ? "?" + filters : ""), key === "q" && !!query);
   }
   return <>
-    <div role="group" aria-label="Board filters" className="well mb-5 space-y-3 p-3">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <input type="search" aria-label="Filter tasks" placeholder="Filter titles and notes…" className="field field-sm min-w-40 flex-1"
-          value={query} onChange={(e) => changeFilter("q", e.target.value)} />
-        <label className="flex items-center gap-2 text-sm">Done
-          <select aria-label="Done window" className="field field-sm" value={doneWindow}
-            onChange={(e) => changeFilter("done", e.target.value === "7" ? "" : e.target.value)}>
-            <option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="all">All time</option>
-          </select>
-        </label>
-        {Object.entries({ today: "On Today only", subtasks: "Show subtasks", cancelled: "Show cancelled" }).map(([key, label]) =>
-          <label key={key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={filters.has(key)}
-            onChange={(e) => changeFilter(key, e.target.checked ? "1" : "")} />{label}</label>)}
-        <button className="btn btn-quiet btn-sm" onClick={() => navigate(location.pathname)}>Clear filters</button>
-      </div>
-      <div role="group" aria-label="Filter by project" className="flex flex-wrap items-center gap-1.5 border-t border-edge pt-2">
-        <span className="eyebrow mr-1">Projects</span>
-        {[{ id: "none", title: "No project" }, ...projects].map(({ id, title }) =>
-          <button key={id} className="filter-tab border border-edge" aria-pressed={projectIds.includes(String(id))}
-            onClick={() => changeFilter("project", String(id))}>
-            {projectIds.includes(String(id)) && <Check size={13} />}{title}
-          </button>)}
-      </div>
-    </div>
+    <BoardFilters filters={filters} projects={projects} change={changeFilter} clear={() => navigate(location.pathname)} />
     <DndContext sensors={sensors} collisionDetection={columnUnderPointer}
       onDragStart={({ active }) => {
         if (scope) scope.dragging = true;

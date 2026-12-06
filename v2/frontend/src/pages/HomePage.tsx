@@ -6,7 +6,7 @@ import TodayDashboard from "../components/TodayDashboard";
 import TaskBoard from "../components/TaskBoard";
 import FromV1 from "../components/FromV1";
 
-import { type Project, projectRequest } from "../lib/projects";
+import { isOpenProject, type Project, projectRequest } from "../lib/projects";
 import TaskRow from "../components/TaskRow";
 import { isFinished, request, statuses, type Task, taskTree } from "../lib/tasks";
 
@@ -105,17 +105,15 @@ export default function HomePage({ today = false, taskId, onFilter }: { today?: 
           required value={title} disabled={busy || loading || !!loadError} onChange={(event) => setTitle(event.target.value)} />
         <button className="btn btn-primary" disabled={busy || loading || !!loadError || !title.trim()}>Add</button>
       </form>}
-      {today && onFilter && <div className="mb-4 flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2"><span className="eyebrow">Status</span>
-          <select aria-label="Filter by status" className="field field-sm" value={status ?? ""} onChange={(e) => filter("status", e.target.value)}>
-            <option value="">All statuses</option>
-            {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select></label>
-        <label className="flex items-center gap-2"><span className="eyebrow">Project</span>
-          <select aria-label="Filter by project" className="field field-sm" value={project ?? ""} onChange={(e) => filter("project", e.target.value)}>
-            <option value="">All projects</option><option value="none">No project</option>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
-          </select></label>
+      {today && onFilter && <div role="group" aria-label="Today filters" className="filter-toolbar mb-3">
+        <select aria-label="Filter by status" className="field field-sm min-w-0" value={status ?? ""} onChange={(e) => filter("status", e.target.value)}>
+          <option value="">All statuses</option>
+          {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        <select aria-label="Filter by project" className="field field-sm min-w-0 max-w-56 truncate" value={project ?? ""} onChange={(e) => filter("project", e.target.value)}>
+          <option value="">All projects</option><option value="none">No project</option>
+          {projects.filter(p => isOpenProject(p) || String(p.id) === project).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+        </select>
       </div>}
       {error && <p role="alert" className="mb-4 text-sm text-danger">{error}</p>}
       {loading ? <p role="status" className="text-muted">Loading tasks…</p> : loadError ? (
