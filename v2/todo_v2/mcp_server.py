@@ -6,12 +6,14 @@ from contextlib import closing
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
+from fastapi import HTTPException
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.tools import Tool
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PlainValidator, TypeAdapter
+from pydantic_core import MISSING
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
@@ -25,6 +27,13 @@ WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world
 
 Area = Annotated[Literal["personal", "work"], Field(description="Use personal or omit. Work items are not stored here.")]
 Customer = Annotated[str, Field(max_length=0, description="Omit or leave empty for personal items.")]
+
+
+# The SDK pre-parses JSON-looking strings on union annotations. Keep a string
+# annotation so the valid slug "null" reaches the validator as literal text.
+NullableSlug = Annotated[str, PlainValidator(
+    TypeAdapter(tasks.AttributionSlug).validate_python, json_schema_input_type=tasks.AttributionSlug,
+)]
 
 
 class PersonalTool(Tool):
@@ -41,6 +50,9 @@ class PersonalTool(Tool):
             raise ToolError("Work items aren't stored in this app.")
         if area != "personal":
             raise ToolError("Invalid area. Use 'personal' or omit the argument.")
+        for field in ("agent", "model"):
+            if field in arguments and arguments[field] is None:
+                arguments = {**arguments, field: ""}
         return await super().run(arguments, context, convert_result=convert_result)
 
 
@@ -181,15 +193,26 @@ def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork
 
     @tool(WRITE)
     def create_task(title: tasks.Title, notes: str = "", area: Area = "personal",
-                    customer: Customer | None = None) -> dict[str, Any]:
-        """Capture an unassigned task in Todo"""
+                    customer: Customer | None = None, agent: NullableSlug = None, model: NullableSlug = None) -> dict[str, Any]:
+        """Capture a task in Todo. Optional agent and model record which bot and AI model are on it."""
         with closing(connect(db_path)) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
-            return tasks.insert_task(conn, tasks.CreateTask(title=title, notes=notes), local_date())
+            return tasks.insert_task(conn, tasks.CreateTask(title=title, notes=notes), local_date(), agent=agent, model=model)
+
+    @tool(WRITE)
+    def update_task(task_id: tasks.Parent, agent: NullableSlug = MISSING, model: NullableSlug = MISSING,
+                    area: Area = "personal", customer: Customer | None = None) -> dict[str, Any]:
+        """Set bot or model slugs. Omit a field to preserve it. Pass JSON null or an empty string to clear it. The string "null" is a slug."""
+        fields = {key: value for key, value in (("agent", agent), ("model", model)) if value is not MISSING}
+        try:
+            return tasks.edit(db_path, task_id, tasks.EditTask(**fields), local_date())
+        except HTTPException as exc:
+            raise ToolError(exc.detail) from exc
 
     server = MCPServer(tools=registered, name="todo", title="Todo", instructions=(
         "Start with get_overview. Search before adding a task. "
         "New tasks start in Todo and new ideas start as seeds. "
+        "Use update_task to set or clear only the bot (agent) and model on a task. "
         "Only personal items are stored here. Omit customer on reads and writes."
     ))
 

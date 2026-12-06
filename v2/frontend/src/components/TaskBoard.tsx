@@ -2,6 +2,7 @@ import { useContext, useLayoutEffect, useState, type ReactNode } from "react";
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors,
   type CollisionDetection, type DragEndEvent } from "@dnd-kit/core";
 import { Check, GripVertical, ListChecks, Sun } from "lucide-react";
+import { AttributionChips } from "./TaskAttribution";
 import { TaskKeyboard, useKeyboardRow } from "../lib/taskKeyboard";
 import type { Project } from "../lib/projects";
 import { request, statuses, type Status, type Task } from "../lib/tasks";
@@ -60,6 +61,7 @@ function Card({ task, project, parent, progress, selected, select, navigate, sav
         {task.is_today && <span className="tag tag-accent"><Sun size={12} />On Today</span>}
         {selected && <span className="tag tag-accent"><Check size={12} />Selected</span>}
       </span>
+      <AttributionChips task={task} />
     </button>
   </li>;
 }
@@ -199,6 +201,7 @@ export default function TaskBoard({ tasks, projects, navigate, refreshAfterMove 
       {dragged && <div aria-hidden="true" className="well cursor-grabbing space-y-2 border-accent p-3 shadow-pop">
         <span className="block font-medium leading-snug [overflow-wrap:anywhere]">{dragged.title}</span>
         <span className="tag">{projectNames.get(dragged.project_id ?? -1) ?? "No project"}</span>
+        <AttributionChips task={dragged} />
       </div>}
     </DragOverlay>
     </DndContext>

@@ -8,6 +8,8 @@ export interface Task {
   title: string;
   notes: string;
   status: Status;
+  agent: string | null;
+  model: string | null;
   parent_id: number | null;
   project_id: number | null;
   completed_at: string | null;
