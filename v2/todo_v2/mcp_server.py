@@ -12,14 +12,14 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.tools import Tool
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, Field, PlainValidator, TypeAdapter
+from pydantic_core import MISSING
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
 from . import ideas, projects, search, tasks
 from .agent_work import AgentWork
 from .db import connect
-from .registry import Registry
 
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
@@ -29,9 +29,11 @@ Area = Annotated[Literal["personal", "work"], Field(description="Use personal or
 Customer = Annotated[str, Field(max_length=0, description="Omit or leave empty for personal items.")]
 
 
-# PersonalTool translates explicit null to the empty slug before SDK validation.
-# A plain string annotation also prevents the SDK from JSON-decoding slug text.
-Slug = Annotated[str, WithJsonSchema({"type": ["string", "null"]})]
+# The SDK pre-parses JSON-looking strings on union annotations. Keep a string
+# annotation so the valid slug "null" reaches the validator as literal text.
+NullableSlug = Annotated[str, PlainValidator(
+    TypeAdapter(tasks.Slug | None).validate_python, json_schema_input_type=tasks.Slug | None,
+)]
 
 
 class PersonalTool(Tool):
@@ -48,9 +50,6 @@ class PersonalTool(Tool):
             raise ToolError("Work items aren't stored in this app.")
         if area != "personal":
             raise ToolError("Invalid area. Use 'personal' or omit the argument.")
-        for field in ("agent", "model"):
-            if field in arguments and arguments[field] is None:
-                arguments = {**arguments, field: ""}
         return await super().run(arguments, context, convert_result=convert_result)
 
 
@@ -102,7 +101,7 @@ class McpEndpoint:
         await scope["state"]["mcp_transport"](scope, receive, send)
 
 
-def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork, registry: Registry) -> MCPServer:
+def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork) -> MCPServer:
     registered: list[Tool] = []
 
     def tool(annotations: ToolAnnotations):
@@ -191,25 +190,19 @@ def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork
 
     @tool(WRITE)
     def create_task(title: tasks.Title, notes: str = "", area: Area = "personal",
-                    customer: Customer | None = None, agent: Slug = "", model: Slug = "") -> dict[str, Any]:
-        """Capture a Todo task with optional bot and model slugs."""
-        try:
-            agent = registry.validate_slug("agent", agent)
-            model = registry.validate_slug("model", model)
-        except HTTPException as exc:
-            raise ToolError(exc.detail) from exc
+                    customer: Customer | None = None, agent: NullableSlug = None, model: NullableSlug = None) -> dict[str, Any]:
+        """Capture a task in Todo. Optional agent and model record which bot and AI model are on it."""
         with closing(connect(db_path)) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             return tasks.insert_task(conn, tasks.CreateTask(title=title, notes=notes), local_date(), agent=agent, model=model)
 
     @tool(WRITE)
-    def update_task(task_id: int, agent: Slug = None,
-                    model: Slug = None,
+    def update_task(task_id: int, agent: NullableSlug = MISSING, model: NullableSlug = MISSING,
                     area: Area = "personal", customer: Customer | None = None) -> dict[str, Any]:
         """Set bot or model slugs. Omit a field to preserve it, or pass null to clear it."""
-        fields = {key: value for key, value in (("agent", agent), ("model", model)) if value is not None}
+        fields = {key: value for key, value in (("agent", agent), ("model", model)) if value is not MISSING}
         try:
-            return tasks.edit(db_path, task_id, tasks.EditTask(**fields), local_date(), registry)
+            return tasks.edit(db_path, task_id, tasks.EditTask(**fields), local_date())
         except HTTPException as exc:
             raise ToolError(exc.detail) from exc
 

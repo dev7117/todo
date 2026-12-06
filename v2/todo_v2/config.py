@@ -24,7 +24,6 @@ class Config:
     github_api_base: str = "https://api.github.com"
     briefing_url: str = field(default="", repr=False)
     api_token: str = field(default="", repr=False)
-    registry_path: Path | None = None
 
 
 def poll_minutes(value: str) -> int:
@@ -55,6 +54,5 @@ def load() -> Config:
         github_token=os.getenv("TODO_V2_GITHUB_TOKEN", "").strip(),
         github_repos=repos(os.getenv("TODO_V2_GITHUB_REPOS", "")),
         github_poll_minutes=poll_minutes(os.getenv("TODO_V2_GITHUB_POLL_MINUTES", "5")),
-        registry_path=Path(value) if (value := os.getenv("TODO_V2_REGISTRY")) else None,
         v1_db_path=Path(value) if (value := os.getenv("TODO_V2_V1_DB")) else None,
     )

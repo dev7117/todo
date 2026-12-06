@@ -8,14 +8,13 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await server?.close(); });
 
-test("board attribution and task editor use the registry", async ({ page }) => {
-  const registry = { bots: { atlas: "Atlas Finch" }, models: { alpha: "Model Alpha" } };
+test("board and editor show, validate and clear task attribution", async ({ page }) => {
   const tasks = [
-    { title: "Fold the kite", agent: "atlas", model: "alpha" },
-    { title: "Cut the sail", agent: "atlas", model: null },
+    { title: "Fold the kite", agent: "atlas-finch", model: "alpha" },
+    { title: "Cut the sail", agent: "atlas-finch", model: null },
     { title: "Trace the keel", agent: null, model: "alpha" },
     { title: "Wind the reel", agent: null, model: null },
-    { title: "Tie the tail", agent: "atlas", model: "alpha" },
+    { title: "Tie the tail", agent: "atlas-finch", model: "alpha" },
   ].map((row, i) => ({ ...row, id: i + 1, notes: "", parent_id: null, project_id: null,
     status: i === 4 ? "done" : "todo", completed_at: i === 4 ? new Date().toISOString() : null }));
   await page.route("**/api/**", async route => {
@@ -25,31 +24,42 @@ test("board attribution and task editor use the registry", async ({ page }) => {
       await route.fulfill({ json: tasks[3] });
       return;
     }
-    const json = path === "/api/tasks" ? tasks : path === "/api/registry" ? registry
+    const json = path === "/api/tasks" ? tasks
       : path === "/api/agent-work" ? { waiting_on_dev: [] } : [];
     await route.fulfill({ json });
   });
   await page.route("**/health", route => route.fulfill({ json: { version: "test", schema_version: 9 } }));
-  await page.goto(server.resolvedUrls!.local[0]);
+  await page.goto(new URL("/tasks", server.resolvedUrls!.local[0]).href);
   const card = (title: string) => page.getByRole("button", { name: new RegExp(title) });
-  const both = "Worked on by Atlas Finch, model Model Alpha";
+  const both = "Worked on by atlas-finch, model alpha";
   for (const title of ["Fold the kite", "Tie the tail"]) {
     const button = card(title);
     await expect(button).toHaveAccessibleName(new RegExp(both));
     const chips = button.getByRole("img", { name: both });
     await expect(chips.getByText("AF", { exact: true })).toBeVisible();
-    await expect(chips.getByText("Model Alpha", { exact: true })).toBeVisible();
+    await expect(chips.getByText("alpha", { exact: true })).toBeVisible();
   }
   await expect(page.getByRole("region", { name: "Done", exact: true }).getByRole("img", { name: both })).toBeVisible();
-  await expect(card("Cut the sail").getByRole("img", { name: "Worked on by Atlas Finch", exact: true })).toHaveText("AF");
-  await expect(card("Trace the keel").getByRole("img", { name: "Uses Model Alpha", exact: true })).toHaveText("Model Alpha");
+  await expect(card("Cut the sail").getByRole("img", { name: "Worked on by atlas-finch", exact: true })).toHaveText("AF");
+  await expect(card("Trace the keel").getByRole("img", { name: "Uses alpha", exact: true })).toHaveText("alpha");
   await expect(card("Wind the reel").getByRole("img")).toHaveCount(0);
   await card("Wind the reel").click();
-  const bot = page.getByRole("combobox", { name: "Bot", exact: true });
-  const model = page.getByRole("combobox", { name: "Model", exact: true });
-  for (const [agentSlug, modelSlug] of [["atlas", "alpha"], ["", ""]]) {
-    await bot.selectOption(agentSlug);
-    await model.selectOption(modelSlug);
+  const bot = page.getByRole("textbox", { name: "Bot", exact: true });
+  const model = page.getByRole("textbox", { name: "Model", exact: true });
+  for (const field of [bot, model]) {
+    for (const invalid of ["Cobalt", "cloud sail", "a".repeat(33)]) {
+      await field.fill(invalid);
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(field).toBeFocused();
+      expect(await field.evaluate(el => (el as HTMLInputElement).validity.patternMismatch)).toBe(true);
+      expect(tasks[3].agent).toBeNull();
+      expect(tasks[3].model).toBeNull();
+    }
+    await field.fill("");
+  }
+  for (const [agentSlug, modelSlug] of [["cobalt-kite-7", "v".repeat(32)], ["", ""]]) {
+    await bot.fill(agentSlug);
+    await model.fill(modelSlug);
     const patched = page.waitForRequest(r => r.method() === "PATCH" && r.url().endsWith("/api/tasks/4"));
     await page.getByRole("button", { name: "Save", exact: true }).click();
     expect((await patched).postDataJSON()).toMatchObject({ agent: agentSlug || null, model: modelSlug || null });

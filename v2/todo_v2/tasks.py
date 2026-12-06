@@ -9,11 +9,11 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator
 
 from .db import connect, now
-from .registry import Registry
 
 TASK_COLUMNS = "id, title, notes, status, parent_id, project_id, created_at, updated_at, completed_at, today_on, agent, model"
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+Slug = Annotated[str, StringConstraints(strict=True, pattern=r"^[a-z0-9-]{1,32}$")]
 Status = Literal["todo", "planning", "in_progress", "waiting", "done", "cancelled"]
 Parent = Annotated[int, Field(strict=True, gt=0)]
 
@@ -28,8 +28,8 @@ class CreateTask(BaseModel):
 
 class EditTask(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    agent: str | None = None
-    model: str | None = None
+    agent: Slug | None = None
+    model: Slug | None = None
     title: Title | None = None
     notes: str | None = None
     status: Status | None = None
@@ -138,16 +138,13 @@ def validate_parent(conn, parent_id: int | None, task_id: int, day: str):
         raise HTTPException(422, "A task cannot parent itself or one of its ancestors")
 
 
-def edit(db_path: Path, task_id: int, body: EditTask, day: str, registry: Registry):
+def edit(db_path: Path, task_id: int, body: EditTask, day: str):
     with closing(connect(db_path)) as conn, conn:
         # Serialize read/validate/write so concurrent parent edits cannot form a cycle
         # and history's old values always describe the row actually being changed.
         conn.execute("BEGIN IMMEDIATE")
         task = get_task(conn, task_id, day)
         fields = body.model_dump(exclude_unset=True)
-        for field in ("agent", "model"):
-            if field in fields:
-                fields[field] = registry.validate_slug(field, fields[field])
         if "today" in fields:
             fields["today_on"] = day if fields.pop("today") else None
         changes = {key: value for key, value in fields.items()
@@ -187,7 +184,7 @@ def edit(db_path: Path, task_id: int, body: EditTask, day: str, registry: Regist
         return get_task(conn, task_id, day)
 
 
-def router(db_path: Path, local_date: Callable[[], str], registry: Registry) -> APIRouter:
+def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
     api = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
     @api.get("", response_model=list[Task])
@@ -215,15 +212,15 @@ def router(db_path: Path, local_date: Callable[[], str], registry: Registry) -> 
 
     @api.patch("/{task_id}", response_model=Task)
     def edit_task(task_id: int, body: EditTask):
-        return edit(db_path, task_id, body, local_date(), registry)
+        return edit(db_path, task_id, body, local_date())
 
     @api.post("/{task_id}/complete", response_model=Task)
     def complete_task(task_id: int):
-        return edit(db_path, task_id, EditTask(status="done"), local_date(), registry)
+        return edit(db_path, task_id, EditTask(status="done"), local_date())
 
     @api.post("/{task_id}/reopen", response_model=Task)
     def reopen_task(task_id: int):
-        return edit(db_path, task_id, EditTask(status="todo"), local_date(), registry)
+        return edit(db_path, task_id, EditTask(status="todo"), local_date())
 
     @api.get("/{task_id}/history", response_model=list[History])
     def history(task_id: int):

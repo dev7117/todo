@@ -331,29 +331,31 @@ def test_project_move_traverses_an_already_assigned_child(client):
     assert client.get(child_path + "/history").json() == before
 
 
-def test_registry_override_and_attribution_history(tmp_path, monkeypatch):
-    import json
+def test_attribution_history(client):
+    task = client.post("/api/tasks", json={"title": "Fold the cobalt sails"}).json()
+    path = f'/api/tasks/{task["id"]}'
+    assert (task["agent"], task["model"]) == (None, None)
+    pair = {"agent": "cobalt-kite-7", "model": "a" * 32}
+    saved = client.patch(path, json=pair).json()
+    assert (saved["agent"], saved["model"]) == tuple(pair.values())
+    assert client.patch(path, json=pair).json() == saved
+    assert client.patch(path, json={"agent": None}).json()["model"] == pair["model"]
+    cleared = client.patch(path, json={"model": None}).json()
+    assert (cleared["agent"], cleared["model"]) == (None, None)
+    history = client.get(path + "/history").json()
+    assert [(h["field"], h["old_value"], h["new_value"]) for h in history[1:]] == [
+        ("agent", None, pair["agent"]), ("model", None, pair["model"]),
+        ("agent", pair["agent"], None), ("model", pair["model"], None),
+    ]
 
-    registry = {"bots": {"cobalt": "Cobalt Kite"}, "models": {"kite": "Model Kite"}}
-    source = tmp_path / "registry.json"
-    source.write_text(json.dumps(registry))
-    monkeypatch.setenv("TODO_V2_REGISTRY", str(source))
-    cfg = replace(config.load(), db_path=tmp_path / "tasks.db")
-    with TestClient(create_app(cfg)) as client:
-        assert client.get("/api/registry").json() == registry
-        task = client.post("/api/tasks", json={"title": "Fold the cobalt sails"}).json()
-        path = f'/api/tasks/{task["id"]}'
-        assert (task["agent"], task["model"]) == (None, None)
-        pair = {"agent": "cobalt", "model": "kite"}
-        saved = client.patch(path, json=pair).json()
-        assert (saved["agent"], saved["model"]) == ("cobalt", "kite")
-        for invalid in ({"agent": "atlas"}, {"model": "alpha", "agent": None}):
-            assert client.patch(path, json=invalid).status_code == 422
-        assert client.patch(path, json=pair).json() == saved
-        cleared = client.patch(path, json={"agent": "", "model": None}).json()
-        assert (cleared["agent"], cleared["model"]) == (None, None)
-        history = client.get(path + "/history").json()
-        assert [(h["field"], h["old_value"], h["new_value"]) for h in history[1:]] == [
-            ("agent", None, "cobalt"), ("model", None, "kite"),
-            ("agent", "cobalt", None), ("model", "kite", None),
-        ]
+
+@pytest.mark.parametrize("field", ["agent", "model"])
+@pytest.mark.parametrize("invalid", ["Cobalt", "cloud sail", "a" * 33, "", "kite\n"])
+def test_invalid_attribution_is_atomic(client, field, invalid):
+    task = client.post("/api/tasks", json={"title": "Trace the kite"}).json()
+    path = f'/api/tasks/{task["id"]}'
+    response = client.patch(path, json={"agent": "j", "model": "7", field: invalid})
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", field]
+    assert client.get("/api/tasks").json() == [task]
+    assert len(client.get(path + "/history").json()) == 1

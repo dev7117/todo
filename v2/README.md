@@ -336,21 +336,12 @@ and lists tools. It never invokes a tool.
 
 ## Task bot and model
 
-Board cards show the bot’s initials and the model label, including after completion.
-Use the Bot and Model fields in the task editor, or PATCH either field on
-`/api/tasks/{id}`. Omitted fields keep their values. Null or an empty string
-clears a field. Changes appear in task history.
-
-`GET /api/registry` lists the available slugs and their display text. To replace
-the bundled registry, set `TODO_V2_REGISTRY` to a readable JSON file and restart
-the app. The keys are slugs and the values are display names or model labels.
-
-```json
-{
-  "bots": {"atlas": "Atlas", "juniper": "Juniper", "quill": "Quill"},
-  "models": {"alpha": "Model Alpha", "beta": "Model Beta", "gamma": "Model Gamma"}
-}
-```
+Board cards show initials derived from the bot slug and the model slug, including
+after completion. Enter either slug in the task editor, or PATCH `agent` or
+`model` on `/api/tasks/{id}`. Each slug accepts 1–32 lowercase ASCII letters,
+digits, or hyphens, such as `atlas-finch` or `alpha-2`. To clear a field, leave
+it blank in the editor or send JSON null. Omitted fields keep their values.
+Changes appear in task history.
 
 MCP `create_task` accepts optional `agent` and `model` slugs. For an existing
 personal task, use `update_task` with its `task_id` and the fields to set or

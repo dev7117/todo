@@ -89,6 +89,9 @@ def test_tool_surface(client):
     assert all(t["inputSchema"]["additionalProperties"] is False for t in tools)
     inputs = {t["name"]: set(t["inputSchema"]["properties"]) for t in tools}
     assert all({"area", "customer"} <= fields for fields in inputs.values())
+    assert next(t["description"] for t in tools if t["name"] == "create_task") == (
+        "Capture a task in Todo. Optional agent and model record which bot and AI model are on it."
+    )
     assert inputs["create_task"] == {"title", "notes", "area", "customer", "agent", "model"}
     assert inputs["update_task"] == {"task_id", "agent", "model", "area", "customer"}
     assert inputs["capture_idea"] == {"title", "summary", "blocks", "project", "area", "customer", "source"}
@@ -289,22 +292,22 @@ def test_limit_contract(client, name, arguments, default, maximum):
 
 
 def test_task_attribution(client):
-    task = call(client, "create_task", title="Fold the cloud sail", agent="atlas", model="alpha")
+    task = call(client, "create_task", title="Fold the cloud sail", agent="paper-finch-1", model="null")
     args = {"task_id": task["id"]}
-    assert (task["agent"], task["model"]) == ("atlas", "alpha")
+    assert (task["agent"], task["model"]) == ("paper-finch-1", "null")
     assert call(client, "update_task", **args) == task
-    updated = call(client, "update_task", **args, agent="juniper", model="beta")
-    assert (updated["agent"], updated["model"]) == ("juniper", "beta")
+    updated = call(client, "update_task", **args, agent="j", model="7" * 32)
+    assert (updated["agent"], updated["model"]) == ("j", "7" * 32)
     for field in ("agent", "model"):
-        for slug in ("missing", "null"):
-            assert "Unknown" in tool_error(client, "update_task", **args, **{field: slug})
-            assert "Unknown" in tool_error(client, "create_task", title="Cloud spool", **{field: slug})
+        for slug in ("Quill", "paper finch", "q" * 33, ""):
+            assert field in tool_error(client, "update_task", **args, **{field: slug})
+            assert field in tool_error(client, "create_task", title="Cloud spool", **{field: slug})
     assert "status" in tool_error(client, "update_task", **args, agent=None, status="done")
     for scope in ({"area": "work"}, {"customer": "Cloud loom"}):
         assert "Work items" in tool_error(client, "update_task", **args, agent=None, **scope)
     assert call(client, "get_task", **args) == updated
     cleared = call(client, "update_task", **args, agent=None)
-    assert (cleared["agent"], cleared["model"]) == (None, "beta")
-    assert call(client, "update_task", **args, model="")["model"] is None
+    assert (cleared["agent"], cleared["model"]) == (None, "7" * 32)
+    assert call(client, "update_task", **args, model=None)["model"] is None
     del client.headers["Authorization"]
     assert rpc(client, "tools/call", name="update_task", arguments={**args, "agent": "atlas"}).status_code == 401
