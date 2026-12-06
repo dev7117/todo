@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
 import { flushSync } from "react-dom";
 import { useTaskList } from "../lib/taskKeyboard";
 import TodayDashboard from "../components/TodayDashboard";
@@ -8,6 +9,20 @@ import FromV1 from "../components/FromV1";
 import { type Project, projectRequest } from "../lib/projects";
 import TaskRow from "../components/TaskRow";
 import { isFinished, request, statuses, type Task, taskTree } from "../lib/tasks";
+
+const hintKey = "todo-v2-shortcut-hint-dismissed";
+
+function ShortcutHint() {
+  const [dismissed, setDismissed] = useState(() => localStorage.getItem(hintKey) === "1");
+  if (dismissed) return null;
+  return <p className="mt-1 flex items-center gap-1 text-xs text-muted">
+    Press ? for shortcuts, Ctrl K for commands
+    <button className="btn btn-quiet btn-sm px-1" aria-label="Dismiss shortcut hint" onClick={() => {
+      localStorage.setItem(hintKey, "1");
+      setDismissed(true);
+    }}><X size={14} aria-hidden="true" /></button>
+  </p>;
+}
 
 export default function HomePage({ today = false, taskId, onFilter }: { today?: boolean; taskId?: number; onFilter?: (to: string, replace?: boolean) => void }) {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -113,7 +128,7 @@ export default function HomePage({ today = false, taskId, onFilter }: { today?: 
           ) : (
             <div className="px-6 py-16 text-center">
               <p className="font-medium">{taskId ? "Task not found" : "Nothing on Today yet"}</p>
-              <p className="mt-1 text-sm text-muted">{taskId ? "Open Home to find your other tasks." : "Add something above when you’re ready."}</p>
+              <p className="mt-1 text-sm text-muted">{taskId ? "Open Tasks to find your other tasks." : "Add something above when you’re ready."}</p>
             </div>
           )}
         </section>
@@ -126,6 +141,7 @@ export default function HomePage({ today = false, taskId, onFilter }: { today?: 
       <header className={board ? "mb-4" : "mb-8"}>
         <h1 className="page-title">{taskId ? "Task" : today ? "Today" : "Tasks"}</h1>
         {!board && <p className="mt-1 text-muted">{taskId ? "Details, notes, and every change." : "A little focus for the day ahead."}</p>}
+        {!taskId && <ShortcutHint />}
       </header>
       {today ? <TodayDashboard>{content}</TodayDashboard> : content}
     </div>
