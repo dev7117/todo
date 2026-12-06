@@ -14,7 +14,7 @@ from todo_v2.db import connect
 
 READS = {"get_overview", "list_projects", "list_tasks", "get_task", "search_tasks",
          "list_ideas", "get_idea", "list_agent_work"}
-WRITES = {"capture_idea", "create_task"}
+WRITES = {"capture_idea", "create_task", "update_task"}
 ACCEPT = {"Accept": "application/json, text/event-stream"}
 
 
@@ -90,10 +90,13 @@ def test_tool_surface(client):
     assert next(t for t in tools if t["name"] == "get_overview")["description"] == (
         "Start here for projects, today's open tasks, Todo tasks not already on Today, and open ideas."
     )
-    assert next(t for t in tools if t["name"] == "create_task")["description"] == "Capture an unassigned task in Todo"
     inputs = {t["name"]: set(t["inputSchema"]["properties"]) for t in tools}
     assert all({"area", "customer"} <= fields for fields in inputs.values())
-    assert inputs["create_task"] == {"title", "notes", "area", "customer"}
+    assert next(t["description"] for t in tools if t["name"] == "create_task") == (
+        "Capture a task in Todo. Optional agent and model record which bot and AI model are on it."
+    )
+    assert inputs["create_task"] == {"title", "notes", "area", "customer", "agent", "model"}
+    assert inputs["update_task"] == {"task_id", "agent", "model", "area", "customer"}
     assert inputs["capture_idea"] == {"title", "summary", "blocks", "project", "area", "customer", "source"}
     assert inputs["list_tasks"] == {"status", "today", "project", "include_closed", "limit", "area", "customer", "assignee"}
     assert inputs["search_tasks"] == {"query", "include_closed", "area", "customer", "limit"}
@@ -102,7 +105,7 @@ def test_tool_surface(client):
 
 
 def test_undeclared_arguments_fail_before_tools_run(client):
-    required = {"get_task": {"task_id": 1}, "search_tasks": {"query": "vellum"}, "get_idea": {"idea_id": 1},
+    required = {"update_task": {"task_id": 1}, "get_task": {"task_id": 1}, "search_tasks": {"query": "vellum"}, "get_idea": {"idea_id": 1},
                 "create_task": {"title": "Paper pendulum"}, "capture_idea": {"title": "Folded sundial"}}
     for name in READS | WRITES:
         assert "projct" in tool_error(client, name, **required.get(name, {}), projct="Vellum")
@@ -115,8 +118,9 @@ def test_undeclared_arguments_fail_before_tools_run(client):
 
 def test_work_items_are_rejected_before_capture(client):
     for name in WRITES:
+        args = {"task_id": 1} if name == "update_task" else {"title": "Paper astrolabe"}
         for fields in ({"area": "work"}, {"area": "personal", "customer": "Paper fleet"}):
-            assert "Work items aren't stored in this app." in tool_error(client, name, title="Paper astrolabe", **fields)
+            assert "Work items aren't stored in this app." in tool_error(client, name, **args, **fields)
     assert client.get("/api/tasks").json() == client.get("/api/ideas").json() == []
 
     task = call(client, "create_task", title="Paper astrolabe", area="personal", customer="")
@@ -289,3 +293,32 @@ def test_limit_contract(client, name, arguments, default, maximum):
     assert (limit["minimum"], limit["default"], limit["maximum"]) == (1, default, maximum)
     for invalid in (0, maximum + 1):
         assert "limit" in tool_error(client, name, limit=invalid, **arguments)
+
+
+def test_task_attribution(client):
+    task = call(client, "create_task", title="Fold the cloud sail", agent="paper-finch-1", model="a" * 32)
+    args = {"task_id": task["id"]}
+    assert (task["agent"], task["model"]) == ("paper-finch-1", "a" * 32)
+    assert call(client, "update_task", **args) == task
+    updated = call(client, "update_task", **args, agent="paper-quill", model="7" * 32)
+    assert (updated["agent"], updated["model"]) == ("paper-quill", "7" * 32)
+    for field in ("agent", "model"):
+        for slug in ("Quill", "paper finch", "q" * 33):
+            assert field in tool_error(client, "update_task", **args, **{field: slug})
+            assert field in tool_error(client, "create_task", title="Cloud spool", **{field: slug})
+    assert "status" in tool_error(client, "update_task", **args, agent=None, status="done")
+    for scope in ({"area": "work"}, {"customer": "Cloud loom"}):
+        assert "Work items" in tool_error(client, "update_task", **args, agent=None, **scope)
+    for invalid_id in ("1", True, 0):
+        assert "task_id" in tool_error(client, "update_task", task_id=invalid_id, agent=None)
+    assert call(client, "get_task", **args) == updated
+    for clear in (None, ""):
+        fresh = call(client, "create_task", title="Paper loom", agent=clear, model=clear)
+        assert (fresh["agent"], fresh["model"]) == (None, None)
+        assigned = call(client, "update_task", **args, agent="paper-quill", model="null")
+        assert (assigned["agent"], assigned["model"]) == ("paper-quill", "null")
+        cleared = call(client, "update_task", **args, agent=clear)
+        assert (cleared["agent"], cleared["model"]) == (None, "null")
+        assert call(client, "update_task", **args, model=clear)["model"] is None
+    del client.headers["Authorization"]
+    assert rpc(client, "tools/call", name="update_task", arguments={**args, "agent": "atlas"}).status_code == 401
