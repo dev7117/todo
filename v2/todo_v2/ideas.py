@@ -88,24 +88,25 @@ def read_ideas(db_path: Path, status: StatusFilter | None = None, project_id: in
         return [dict(row) for row in conn.execute(sql, (*params, limit))]
 
 
-def insert_idea(db_path: Path, body: CreateIdea, *, note_bodies: list[str] | None = None, include_legacy_id: bool = False):
-    with closing(connect(db_path)) as conn, conn:
-        conn.execute("BEGIN IMMEDIATE")
-        validate_project(conn, body.project_id)
-        stamp = now()
-        cursor = conn.execute(
-            "INSERT INTO ideas (title, summary, status, project_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (body.title, body.summary, body.status, body.project_id, stamp, stamp),
-        )
-        idea = get(conn, cursor.lastrowid, include_legacy_id=include_legacy_id)
-        if note_bodies is not None:
-            conn.executemany(
-                "INSERT INTO blocks (idea_id, kind, body, position, created_at, updated_at) "
-                "VALUES (?, 'note', ?, ?, ?, ?)",
-                ((idea["id"], text, position, stamp, stamp) for position, text in enumerate(note_bodies)),
-            )
-            idea["blocks"] = ordered(conn, "ideas", idea["id"])
-        return idea
+def insert_idea(conn, body: CreateIdea):
+    """Insert an idea in the caller's write transaction."""
+    validate_project(conn, body.project_id)
+    stamp = now()
+    cursor = conn.execute(
+        "INSERT INTO ideas (title, summary, status, project_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (body.title, body.summary, body.status, body.project_id, stamp, stamp),
+    )
+    return get(conn, cursor.lastrowid)
+
+
+def insert_starting_notes(conn, idea, note_bodies: list[str]):
+    stamp = idea["created_at"]
+    conn.executemany(
+        "INSERT INTO blocks (idea_id, kind, body, position, created_at, updated_at) "
+        "VALUES (?, 'note', ?, ?, ?, ?)",
+        ((idea["id"], text, position, stamp, stamp) for position, text in enumerate(note_bodies)),
+    )
+    return ordered(conn, "ideas", idea["id"])
 
 
 def read_idea(db_path: Path, idea_id: int, *, include_legacy_id: bool = False):
@@ -123,7 +124,10 @@ def router(db_path: Path) -> APIRouter:
 
     @api.post("", status_code=201, response_model=Idea)
     def create_idea(body: CreateIdea):
-        return insert_idea(db_path, body, include_legacy_id=True)
+        with closing(connect(db_path)) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            idea = insert_idea(conn, body)
+            return {**idea, "legacy_id": None}  # A new HTTP capture has no imported identity.
 
     @api.get("/{idea_id}", response_model=IdeaDetail)
     def get_idea(idea_id: int):

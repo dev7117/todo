@@ -173,13 +173,19 @@ def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork
         Source is accepted for compatibility. Work items cannot be captured.
         """
         body = ideas.CreateIdea(title=title, summary=summary, project_id=project_id(db_path, project))
-        return ideas.insert_idea(db_path, body, note_bodies=[block.note_body() for block in blocks])
+        with closing(connect(db_path)) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            idea = ideas.insert_idea(conn, body)
+            notes = ideas.insert_starting_notes(conn, idea, [block.note_body() for block in blocks])
+            return {**idea, "blocks": notes}
 
     @tool(WRITE)
     def create_task(title: tasks.Title, notes: str = "", area: Area = "personal",
                     customer: Customer | None = None) -> dict[str, Any]:
         """Capture an unassigned Inbox task for review."""
-        return tasks.insert_task(db_path, local_date(), tasks.CreateTask(title=title, notes=notes), status="inbox")
+        with closing(connect(db_path)) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            return tasks.insert_task(conn, tasks.CreateTask(title=title, notes=notes), local_date(), status="inbox")
 
     server = MCPServer(tools=registered, name="todo", title="Todo", instructions=(
         "Start with get_overview. Search before adding a task. "

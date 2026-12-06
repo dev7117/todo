@@ -10,10 +10,11 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 
 from .db import connect, now
 
+TASK_COLUMNS = "id, title, notes, status, parent_id, project_id, created_at, updated_at, completed_at, today_on"
+
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Status = Literal["inbox", "todo", "in_progress", "waiting", "done", "cancelled"]
 Parent = Annotated[int, Field(strict=True, gt=0)]
-TASK_COLUMNS = "id, title, notes, status, parent_id, project_id, created_at, updated_at, completed_at, today_on"
 
 
 class CreateTask(BaseModel):
@@ -100,23 +101,20 @@ def read_tasks(db_path: Path, day: str, *, status: list[Status] | None = None, t
         )]
 
 
-def insert_task(db_path: Path, day: str, body: CreateTask, *, status: Status = "todo") -> dict:
-    with closing(connect(db_path)) as conn, conn:
-        conn.execute("BEGIN IMMEDIATE")
-        # Read and inherit inside the creation transaction, so the snapshot
-        # and initial history agree even if the parent is reassigned concurrently.
-        project_id = get_task(conn, body.parent_id, day)["project_id"] if body.parent_id is not None else None
-        stamp = now()
-        today_on = day if body.today else None
-        cursor = conn.execute(
-            "INSERT INTO tasks (title, notes, parent_id, project_id, created_at, updated_at, today_on, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (body.title, body.notes, body.parent_id, project_id, stamp, stamp, today_on, status),
-        )
-        task = get_task(conn, cursor.lastrowid, day)
-        record(conn, task["id"], stamp, "create", None, json.dumps(task))
-        if today_on is not None:
-            record(conn, task["id"], stamp, "today_on", None, today_on)
-        return task
+def insert_task(conn, body: CreateTask, day: str, *, status: Status = "todo", project_id: int | None = None):
+    """Insert the task and its initial history in the caller's write transaction."""
+    stamp = now()
+    today_on = day if body.today else None
+    cursor = conn.execute(
+        "INSERT INTO tasks (title, notes, parent_id, project_id, status, created_at, updated_at, today_on) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (body.title, body.notes, body.parent_id, project_id, status, stamp, stamp, today_on),
+    )
+    task = get_task(conn, cursor.lastrowid, day)
+    record(conn, task["id"], stamp, "create", None, json.dumps(task))
+    if body.today:
+        record(conn, task["id"], stamp, "today_on", None, day)
+    return task
 
 
 def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
@@ -152,7 +150,13 @@ def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
 
     @api.post("", status_code=201, response_model=Task)
     def create_task(body: CreateTask):
-        return insert_task(db_path, local_date(), body)
+        with closing(connect(db_path)) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            # Read and inherit inside the creation transaction, so the snapshot
+            # and initial history agree even if the parent is reassigned concurrently.
+            day = local_date()
+            project_id = get_task(conn, body.parent_id, day)["project_id"] if body.parent_id is not None else None
+            return insert_task(conn, body, day, project_id=project_id)
 
     def edit(task_id: int, body: EditTask):
         with closing(connect(db_path)) as conn, conn:
