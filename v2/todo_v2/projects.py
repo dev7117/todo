@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
 
 from .db import connect, now
-from .tasks import Task
+from .tasks import TASK_COLUMNS, Task
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Status = Literal["active", "paused", "done", "archived"]
@@ -119,7 +119,7 @@ def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
             project = get(conn, project_id)
             day = local_date()
             return {**project, "tasks": [{**dict(row), "is_today": row["today_on"] == day} for row in conn.execute(
-                "SELECT * FROM tasks WHERE project_id = ? ORDER BY status IN ('done', 'cancelled'), id",
+                f"SELECT {TASK_COLUMNS} FROM tasks WHERE project_id = ? ORDER BY status IN ('done', 'cancelled'), id",
                 (project_id,),
             )]}
 

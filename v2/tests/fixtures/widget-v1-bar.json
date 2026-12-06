@@ -1,0 +1,46 @@
+{
+  "date": "2026-12-05",
+  "focus": {
+    "area": null,
+    "project_id": null,
+    "customer_id": null
+  },
+  "counts": {
+    "inbox": 0,
+    "in_progress": 1,
+    "waiting": 0,
+    "today": 1,
+    "overdue": 0,
+    "open": 1,
+    "review": 0,
+    "done_today": 0
+  },
+  "tasks": [
+    {
+      "id": 1,
+      "title": "Water the ferns",
+      "status": "in_progress",
+      "area": "personal",
+      "project": "Fern Shelf",
+      "customer": null,
+      "priority": 0,
+      "due_on": null,
+      "overdue": false,
+      "today": true
+    }
+  ],
+  "updated": 1796512729776,
+  "meetings": [],
+  "filters": {
+    "customers": [],
+    "projects": [
+      {
+        "id": 1,
+        "name": "Fern Shelf",
+        "customer_id": null,
+        "area": "personal",
+        "open": 1
+      }
+    ]
+  }
+}

@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 
 from .db import connect, now
 
+TASK_COLUMNS = "id, title, notes, status, parent_id, project_id, created_at, updated_at, completed_at, today_on"
+
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Status = Literal["inbox", "todo", "in_progress", "waiting", "done", "cancelled"]
 Parent = Annotated[int, Field(strict=True, gt=0)]
@@ -64,11 +66,34 @@ class History(BaseModel):
     new_value: str | None
 
 
+def record(conn, task_id, stamp, field, old, new):
+    conn.execute(
+        "INSERT INTO task_history (task_id, timestamp, field, old_value, new_value) VALUES (?, ?, ?, ?, ?)",
+        (task_id, stamp, field, None if old is None else str(old), None if new is None else str(new)),
+    )
+
+
+def insert_task(conn, body: CreateTask, day: str, *, status: Status = "todo", project_id: int | None = None):
+    """Insert the task and its initial history in the caller's write transaction."""
+    stamp = now()
+    today_on = day if body.today else None
+    row = conn.execute(
+        "INSERT INTO tasks (title, notes, parent_id, project_id, status, created_at, updated_at, today_on) "
+        f"VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING {TASK_COLUMNS}",
+        (body.title, body.notes, body.parent_id, project_id, status, stamp, stamp, today_on),
+    ).fetchone()
+    task = {**dict(row), "is_today": body.today}
+    record(conn, task["id"], stamp, "create", None, json.dumps(task))
+    if body.today:
+        record(conn, task["id"], stamp, "today_on", None, day)
+    return task
+
+
 def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
     api = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
     def get(conn, task_id: int) -> dict:
-        row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        row = conn.execute(f"SELECT {TASK_COLUMNS} FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "Task not found")
         return {**dict(row), "is_today": row["today_on"] == local_date()}
@@ -88,18 +113,12 @@ def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
             if ancestor:
                 raise HTTPException(422, "A task cannot parent itself or one of its ancestors")
 
-    def record(conn, task_id, stamp, field, old, new):
-        conn.execute(
-            "INSERT INTO task_history (task_id, timestamp, field, old_value, new_value) VALUES (?, ?, ?, ?, ?)",
-            (task_id, stamp, field, None if old is None else str(old), None if new is None else str(new)),
-        )
-
     @api.get("", response_model=list[Task])
     def list_tasks():
         with closing(connect(db_path)) as conn:
             day = local_date()
             return [{**dict(row), "is_today": row["today_on"] == day} for row in conn.execute(
-                "SELECT * FROM tasks ORDER BY status IN ('done', 'cancelled'), id"
+                f"SELECT {TASK_COLUMNS} FROM tasks ORDER BY status IN ('done', 'cancelled'), id"
             )]
 
     @api.get("/today", response_model=list[Task])
@@ -107,7 +126,7 @@ def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
         # A read only: never clear yesterday's stored date or write audit history.
         with closing(connect(db_path)) as conn:
             return [{**dict(row), "is_today": True} for row in conn.execute(
-                "SELECT * FROM tasks WHERE today_on = ? AND status NOT IN ('done', 'cancelled') ORDER BY id",
+                f"SELECT {TASK_COLUMNS} FROM tasks WHERE today_on = ? AND status NOT IN ('done', 'cancelled') ORDER BY id",
                 (local_date(),),
             )]
 
@@ -118,17 +137,7 @@ def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
             # Read and inherit inside the creation transaction, so the snapshot
             # and initial history agree even if the parent is reassigned concurrently.
             project_id = get(conn, body.parent_id)["project_id"] if body.parent_id is not None else None
-            stamp = now()
-            day = local_date() if body.today else None
-            cursor = conn.execute(
-                "INSERT INTO tasks (title, notes, parent_id, project_id, created_at, updated_at, today_on) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (body.title, body.notes, body.parent_id, project_id, stamp, stamp, day),
-            )
-            task = get(conn, cursor.lastrowid)
-            record(conn, task["id"], stamp, "create", None, json.dumps(task))
-            if day is not None:
-                record(conn, task["id"], stamp, "today_on", None, day)
-            return task
+            return insert_task(conn, body, local_date(), project_id=project_id)
 
     def edit(task_id: int, body: EditTask):
         with closing(connect(db_path)) as conn, conn:

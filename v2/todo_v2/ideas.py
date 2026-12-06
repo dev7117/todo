@@ -49,6 +49,22 @@ class IdeaDetail(Idea):
     blocks: list[Block]
 
 
+def validate_project(conn, project_id):
+    if project_id is not None and conn.execute("SELECT 1 FROM projects WHERE id = ?", (project_id,)).fetchone() is None:
+        raise HTTPException(422, "Project not found")
+
+
+def insert_idea(conn, body: CreateIdea):
+    validate_project(conn, body.project_id)
+    stamp = now()
+    row = conn.execute(
+        "INSERT INTO ideas (title, summary, status, project_id, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?) RETURNING *",
+        (body.title, body.summary, body.status, body.project_id, stamp, stamp),
+    ).fetchone()
+    return dict(row)
+
+
 def router(db_path: Path) -> APIRouter:
     api = APIRouter(prefix="/api/ideas", tags=["ideas"])
 
@@ -57,10 +73,6 @@ def router(db_path: Path) -> APIRouter:
         if row is None:
             raise HTTPException(404, "Idea not found")
         return dict(row)
-
-    def validate_project(conn, project_id):
-        if project_id is not None and conn.execute("SELECT 1 FROM projects WHERE id = ?", (project_id,)).fetchone() is None:
-            raise HTTPException(422, "Project not found")
 
     @api.get("", response_model=list[Idea])
     def list_ideas(status: Status | None = None, project_id: int | None = None):
@@ -79,13 +91,7 @@ def router(db_path: Path) -> APIRouter:
     def create_idea(body: CreateIdea):
         with closing(connect(db_path)) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
-            validate_project(conn, body.project_id)
-            stamp = now()
-            cursor = conn.execute(
-                "INSERT INTO ideas (title, summary, status, project_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (body.title, body.summary, body.status, body.project_id, stamp, stamp),
-            )
-            return get(conn, cursor.lastrowid)
+            return insert_idea(conn, body)
 
     @api.get("/{idea_id}", response_model=IdeaDetail)
     def get_idea(idea_id: int):
