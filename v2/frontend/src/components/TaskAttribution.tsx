@@ -1,16 +1,20 @@
 import type { Task } from "../lib/tasks";
 
+export function BotAvatar({ bot }: { bot: string }) {
+  let hue = 0;
+  for (const char of bot) hue = (31 * hue + char.charCodeAt(0)) % 360;
+  return <span aria-hidden="true" className="inline-grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-semibold text-white"
+      style={{ backgroundColor: `hsl(${hue} 48% 30%)` }}>
+      {bot.split(/[-\s]+/).filter(Boolean).slice(0, 2).map(word => word[0]).join("").toUpperCase() || "-"}
+    </span>;
+}
+
 export function AttributionChips({ task }: { task: Task }) {
   const { agent: bot, model } = task;
   if (!bot && !model) return null;
   const label = [bot && `Worked on by ${bot}`, model && `${bot ? "model" : "Uses"} ${model}`].filter(Boolean).join(", ");
-  let hue = 0;
-  for (const char of bot ?? "") hue = (31 * hue + char.charCodeAt(0)) % 360;
   return <span role="img" aria-label={label} title={label} className="flex max-w-full items-center gap-1.5">
-    {bot && <span aria-hidden="true" className="inline-grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-semibold text-white"
-      style={{ backgroundColor: `hsl(${hue} 48% 30%)` }}>
-      {bot.split(/[-\s]+/).filter(Boolean).slice(0, 2).map(word => word[0]).join("").toUpperCase() || "-"}
-    </span>}
+    {bot && <BotAvatar bot={bot} />}
     {model && <span aria-hidden="true" className="tag min-w-0 whitespace-normal">{model}</span>}
   </span>;
 }
