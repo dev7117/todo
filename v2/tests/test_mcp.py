@@ -87,6 +87,10 @@ def test_tool_surface(client):
     assert {t["name"] for t in tools} == READS | WRITES
     assert {t["name"] for t in tools if not t["annotations"]["readOnlyHint"]} == WRITES
     assert all(t["inputSchema"]["additionalProperties"] is False for t in tools)
+    assert next(t for t in tools if t["name"] == "get_overview")["description"] == (
+        "Start here for projects, today's open tasks, Todo tasks not already on Today, and open ideas."
+    )
+    assert next(t for t in tools if t["name"] == "create_task")["description"] == "Capture an unassigned task in Todo"
     inputs = {t["name"]: set(t["inputSchema"]["properties"]) for t in tools}
     assert all({"area", "customer"} <= fields for fields in inputs.values())
     assert inputs["create_task"] == {"title", "notes", "area", "customer"}
@@ -162,8 +166,8 @@ def test_writes_and_reads(client, monkeypatch):
     assert call(client, "search_tasks", query="prism lantern") == [hit for hit in hits if hit["kind"] == "task"]
     assert call(client, "list_projects") == [project]
     assert call(client, "get_overview") == {
-        "projects": [project], "today": [today], "todo": [today, task], "open_ideas": [idea_row],
-        "counts": {"projects": 1, "today": 1, "todo": 2, "open_ideas": 1},
+        "projects": [project], "today": [today], "todo": [task], "open_ideas": [idea_row],
+        "counts": {"projects": 1, "today": 1, "todo": 1, "open_ideas": 1},
     }
 
     def forbidden_poll(self):
@@ -229,7 +233,8 @@ def test_tools_expose_only_public_columns(client, tmp_path):
     assert call(client, "get_task", task_id=task["id"]) == today
     assert call(client, "list_tasks") == [today]
     overview = call(client, "get_overview")
-    assert overview["today"] == overview["todo"] == [today]
+    assert overview["today"] == [today]
+    assert overview["todo"] == []
     assert call(client, "get_idea", idea_id=idea["id"]) == idea
     idea.pop("blocks")
     project.pop("legacy_id")

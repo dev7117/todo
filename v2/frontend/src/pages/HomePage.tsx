@@ -34,16 +34,20 @@ export default function HomePage({ today = false, taskId, onFilter }: { today?: 
   const [error, setError] = useState("");
   const addInput = useRef<HTMLInputElement>(null);
 
-  async function load(silent = false) {
+  async function load(silent = false, saved?: Task) {
     if (!silent) setLoading(true);
     setLoadError("");
     try {
       const [allTasks, allProjects] = await Promise.all([request<Task[]>(), projectRequest<Project[]>()]);
       // Keyboard commands restore focus through the row registry after refresh returns.
       flushSync(() => { setTasks(allTasks); setProjects(allProjects); });
-    }
-    catch (error) { setLoadError((error as Error).message); }
-    finally { setLoading(false); }
+    } catch (error) {
+      if (saved) {
+        setTasks((current) => current.map((task) => task.id === saved.id ? saved : task).sort((a, b) => a.id - b.id));
+        throw error;
+      }
+      setLoadError((error as Error).message);
+    } finally { setLoading(false); }
   }
   useEffect(() => {
     void load();
@@ -120,7 +124,7 @@ export default function HomePage({ today = false, taskId, onFilter }: { today?: 
           <button className="btn btn-ghost btn-sm" onClick={() => void load()}>Retry</button>
         </div>
       ) : board && onFilter ? (
-        <TaskBoard tasks={tasks} projects={projects} navigate={onFilter} />
+        <TaskBoard tasks={tasks} projects={projects} navigate={onFilter} refreshAfterMove={(saved) => load(true, saved)} />
       ) : (
         <section aria-label="Active tasks" className="well">
           {listTasks.length ? <ul>{rows(listTasks)}</ul> : status || project ? (

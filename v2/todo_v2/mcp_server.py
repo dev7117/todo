@@ -154,12 +154,12 @@ def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork
 
     @tool(READ)
     def get_overview(area: Area = "personal", customer: Customer | None = None) -> dict[str, Any]:
-        """Start here for projects, today's open tasks, Todo tasks and open ideas."""
+        """Start here for projects, today's open tasks, Todo tasks not already on Today, and open ideas."""
         rows = tasks.read_tasks(db_path, local_date())
         groups = {
             "projects": list_projects(),
             "today": [t for t in rows if t["is_today"] and t["status"] not in ("done", "cancelled")],
-            "todo": [t for t in rows if t["status"] == "todo"],
+            "todo": [t for t in rows if t["status"] == "todo" and not t["is_today"]],
             "open_ideas": [i for i in ideas.read_ideas(db_path) if i["status"] not in ("promoted", "dropped")],
         }
         return {**groups, "counts": {name: len(items) for name, items in groups.items()}}
@@ -182,7 +182,7 @@ def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork
     @tool(WRITE)
     def create_task(title: tasks.Title, notes: str = "", area: Area = "personal",
                     customer: Customer | None = None) -> dict[str, Any]:
-        """Capture an unassigned Todo task for review."""
+        """Capture an unassigned task in Todo"""
         with closing(connect(db_path)) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             return tasks.insert_task(conn, tasks.CreateTask(title=title, notes=notes), local_date())
