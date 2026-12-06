@@ -24,15 +24,15 @@ function Decisions({ decisions }: { decisions: Digest["decisions"] }) {
 
 export default function TodayDashboard({ children, heading }: { children: ReactNode; heading: ReactNode }) {
   const { snapshot, refreshFailed } = useBriefing();
-  return <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-    <div className="min-w-0">
-      {heading}
+  return <div className="grid items-start gap-x-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr]">
+    <div className="min-w-0 lg:col-start-1 lg:row-start-1">{heading}</div>
+    <div className={`mb-6 min-w-0 lg:col-start-2 ${snapshot?.payload ? "lg:row-start-2" : "lg:row-start-1 lg:row-span-2"}`}>
+      <AlarmCard />
+    </div>
+    <div className="min-w-0 lg:col-start-1 lg:row-start-2 lg:row-span-2">
       {snapshot?.payload && <Decisions decisions={snapshot.payload.decisions} />}
       {children}
     </div>
-    <div className="contents lg:block lg:min-w-0 lg:space-y-6">
-      <div className="order-first lg:order-none"><AlarmCard /></div>
-      <BriefingNews snapshot={snapshot} refreshFailed={refreshFailed} />
-    </div>
+    <BriefingNews snapshot={snapshot} refreshFailed={refreshFailed} />
   </div>;
 }

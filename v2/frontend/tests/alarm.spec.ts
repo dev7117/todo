@@ -1,18 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createServer, type ViteDevServer } from "vite";
 
+import { normalAlarm as normal } from "./alarm-fixture";
+
 let server: ViteDevServer;
 test.beforeAll(async () => {
   server = await createServer({ server: { port: 0 }, logLevel: "error" });
   await server.listen();
 });
 test.afterAll(async () => { await server?.close(); });
-
-const normal = {
-  next: "2026-12-08T06:45:00-05:00", next_time: "06:45", source: "weekday", next_enabled: "on",
-  override: "1970-01-01 00:00:00", weekday_enabled: "on", weekday_time: "06:30:00",
-  weekend_enabled: "off", weekend_time: "08:30:00", done_today: "off",
-};
 
 async function open(page: Page, states = normal, status = "ok") {
   await page.route("**/api/**", async route => {

@@ -2,6 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { createServer, type ViteDevServer } from "vite";
 import { readFileSync } from "node:fs";
 
+import { normalAlarm } from "./alarm-fixture";
+
 const fixture = JSON.parse(readFileSync(new URL("../../tests/fixtures/morning.json", import.meta.url), "utf8"));
 
 let server: ViteDevServer;
@@ -20,6 +22,7 @@ async function open(page: Page, response: Response | Promise<Response>, path = "
     const tasks = ["Pack supplies", "Check proofs", "Later"].map((title, i) =>
       ({ id: i + 1, title, status: "todo", notes: "", is_today: i < 2, project_id: null, parent_id: null }));
     const json = path === "/api/briefing/morning" ? await response : path === "/api/tasks" ? tasks
+      : path === "/api/alarm" ? { status: "ok", states: normalAlarm }
       : path === "/api/agent-work" ? { waiting_on_dev: [] } : [];
     return route.fulfill({ json });
   });
@@ -31,7 +34,7 @@ async function open(page: Page, response: Response | Promise<Response>, path = "
 test("decisions, task keyboard scope, alerts and topic stories", async ({ page }) => {
   await open(page, { status: "ok", payload: fixture });
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
-  await expect(page.locator("main h2")).toHaveText(["Waiting on your yes", "Alarm", "Briefing"]);
+  await expect(page.locator("main h2")).toHaveText(["Alarm", "Waiting on your yes", "Briefing"]);
   await expect(page.getByRole("region", { name: "Waiting on your yes" }).getByRole("listitem").first()).toContainText("7 days waiting");
   await expect(page.getByText(/Stale edition/)).toHaveCount(0);
   await expect(page.locator("main h3")).toHaveText(["Alerts", "Field notes", "In the workshop"]);
@@ -276,10 +279,37 @@ for (const width of [1440, 390]) test(`Today and Briefing alignment at ${width}p
   const today = (await page.getByRole("heading", { name: "Today", exact: true }).boundingBox())!;
   const briefing = (await page.getByRole("heading", { name: "Briefing", exact: true }).boundingBox())!;
   const tasks = (await page.getByRole("region", { name: "Active tasks" }).boundingBox())!;
-  if (width === 1440) expect(Math.abs(today.y - briefing.y)).toBeLessThan(2);
-  else {
+  if (width === 1440) {
+    const alarm = (await page.getByRole("region", { name: "Alarm", exact: true }).boundingBox())!;
+    const alerts = (await page.getByRole("heading", { name: "Alerts", exact: true }).boundingBox())!;
+    expect(Math.abs(today.y - briefing.y)).toBeLessThan(2);
+    expect(alarm.x).toBeGreaterThan(tasks.x + tasks.width);
+    expect(alarm.y).toBeGreaterThanOrEqual(briefing.y + briefing.height);
+    expect(alerts.y).toBeGreaterThanOrEqual(alarm.y + alarm.height);
+  } else {
     expect(today.y).toBeLessThan(tasks.y);
     expect(briefing.y).toBeGreaterThan(tasks.y + tasks.height);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
+
+test("phone stacks Today heading, Alarm card, task list and Briefing in reading order", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, { status: "ok", payload: fixture });
+  const regions = [
+    page.getByRole("heading", { name: "Today", exact: true }),
+    page.getByRole("region", { name: "Alarm", exact: true }),
+    page.getByRole("region", { name: "Active tasks" }),
+    page.getByRole("complementary", { name: "Briefing news" }),
+  ];
+  await expect(page.getByRole("heading", { name: "Briefing", exact: true })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (let i = 1; i < regions.length; i++) {
+    const previous = regions[i - 1];
+    const current = regions[i];
+    const before = (await previous.boundingBox())!;
+    expect((await current.boundingBox())!.y).toBeGreaterThanOrEqual(before.y + before.height);
+    expect(await previous.evaluate((node, next) => Boolean(node.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING),
+      await current.elementHandle())).toBe(true);
   }
 });

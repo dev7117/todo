@@ -4,8 +4,6 @@ import BriefingSections from "./BriefingSections";
 function Edition({ digest }: { digest: Digest }) {
   const { edition, sources } = digest;
   return <section aria-labelledby="today-briefing">
-    <h2 id="today-briefing" className="text-xl font-semibold">Briefing</h2>
-    {edition && <p className="mt-1 text-sm text-muted">Edition of <time dateTime={edition.date}>{edition.date}</time></p>}
     {digest.decisions.feed === "missing" && <p className="mt-2 text-sm">Sage’s list didn’t arrive.</p>}
     {!!sources.missing.length && <p className="mt-2 text-sm">Missing sources: {sources.missing.join(", ")}</p>}
     {!!sources.invalid.length && <p className="mt-2 text-sm">Invalid sources: {sources.invalid.join(", ")}</p>}
@@ -36,18 +34,24 @@ function ageLabel(seconds: number) {
 
 export default function BriefingNews({ snapshot, refreshFailed }: { snapshot: Snapshot | null; refreshFailed: boolean }) {
   const digest = snapshot?.payload;
-  return <aside aria-label="Briefing news" className="min-w-0 space-y-4 [overflow-wrap:anywhere] lg:border-l lg:border-edge lg:pl-6">
-    {refreshFailed && digest && <p role="status" className="well border-l-4 border-l-accent p-3">
-      Couldn’t refresh Briefing. Showing the previous snapshot.
-    </p>}
-    {snapshot?.status === "stale-cache" && <p role="status" className="well border-l-4 border-l-accent p-3">
-      Briefing unavailable. Showing the last good copy, fetched {ageLabel(snapshot.age ?? 0)} ago.
-    </p>}
-    {digest?.edition && digest.edition.date !== detroitDate.format(new Date()) && <p role="status" className="well border-l-4 border-l-accent p-3">
-      Stale edition · {digest.edition.date}. Edition date differs from today in Detroit.
-    </p>}
-    {digest ? <Edition digest={digest} /> : <p role="status" className="text-sm text-muted">
-      {!snapshot && !refreshFailed ? "Loading Briefing…" : snapshot?.status === "unconfigured" ? "Briefing not configured." : "Briefing unavailable. No cached copy yet."}
-    </p>}
+  return <aside aria-label="Briefing news" className="mt-8 min-w-0 [overflow-wrap:anywhere] lg:contents">
+    {digest && <header className="mb-3 lg:col-start-2 lg:row-start-1">
+      <h2 id="today-briefing" className="text-xl font-semibold">Briefing</h2>
+      {digest.edition && <p className="mt-1 text-sm text-muted">Edition of <time dateTime={digest.edition.date}>{digest.edition.date}</time></p>}
+    </header>}
+    <div className="min-w-0 space-y-4 lg:col-start-2 lg:row-start-3">
+      {refreshFailed && digest && <p role="status" className="well border-l-4 border-l-accent p-3">
+        Couldn’t refresh Briefing. Showing the previous snapshot.
+      </p>}
+      {snapshot?.status === "stale-cache" && <p role="status" className="well border-l-4 border-l-accent p-3">
+        Briefing unavailable. Showing the last good copy, fetched {ageLabel(snapshot.age ?? 0)} ago.
+      </p>}
+      {digest?.edition && digest.edition.date !== detroitDate.format(new Date()) && <p role="status" className="well border-l-4 border-l-accent p-3">
+        Stale edition · {digest.edition.date}. Edition date differs from today in Detroit.
+      </p>}
+      {digest ? <Edition digest={digest} /> : <p role="status" className="text-sm text-muted">
+        {!snapshot && !refreshFailed ? "Loading Briefing…" : snapshot?.status === "unconfigured" ? "Briefing not configured." : "Briefing unavailable. No cached copy yet."}
+      </p>}
+    </div>
   </aside>;
 }
