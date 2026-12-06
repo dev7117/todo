@@ -53,10 +53,31 @@ async function command(page: Page, label: string) {
   await page.keyboard.press("Enter");
 }
 
-test("root bookmarks keep their query and hash on Today", async ({ page }) => {
-  await page.goto(new URL("/?task=1&status=todo#saved", page.url()).href);
-  await expect(page).toHaveURL(/\/today\?task=1&status=todo#saved$/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
+test("bookmarks open the linked task, filtered board, or Today", async ({ page }) => {
+  const base = page.url();
+  for (const [bookmark, destination] of [
+    ["/?task=1", "/tasks/1"],
+    ["/?q=Draft&task=1&project=1#saved", "/tasks/1?q=Draft&project=1#saved"],
+    ["/morning?task=1&status=todo#saved", "/tasks/1?status=todo#saved"],
+  ]) {
+    await page.goto(new URL(bookmark, base).href);
+    await expect(page).toHaveURL(new URL(destination, base).href);
+    await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Draft");
+  }
+  for (const filter of ["project=1&project=2", "done=all", "today=1", "subtasks=1", "cancelled=1", "q=Draft"]) {
+    const suffix = `?${filter}&view=saved#board`;
+    await page.goto(new URL("/" + suffix, base).href);
+    await expect(page).toHaveURL(new URL("/tasks" + suffix, base).href);
+    await expect(page.getByRole("group", { name: "Task board" })).toBeVisible();
+  }
+  for (const [bookmark, suffix] of [
+    ["/", ""], ["/?status=todo#saved", "?status=todo#saved"],
+    ["/morning", ""], ["/morning/?project=1#saved", "?project=1#saved"],
+  ]) {
+    await page.goto(new URL(bookmark, base).href);
+    await expect(page).toHaveURL(new URL("/today" + suffix, base).href);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
+  }
   await expect(page.getByRole("navigation").getByRole("link")).toHaveText(["Today", "Tasks", "Projects", "Ideas", "Agents"]);
 });
 

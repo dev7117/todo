@@ -49,11 +49,22 @@ function BuildInfo() {
 }
 
 function currentPath() {
-  const { pathname, search, hash } = window.location;
+  const url = new URL(window.location.href);
+  const { pathname, searchParams } = url;
   if (pathname === "/" || pathname === "/morning" || pathname === "/morning/") {
-    window.history.replaceState(null, "", "/today" + search + hash);
+    const task = searchParams.get("task");
+    if (task !== null && /^\d+$/.test(task)) {
+      url.pathname = `/tasks/${task}`;
+      searchParams.delete("task");
+    } else if (pathname === "/" && task === null &&
+      ["project", "done", "today", "subtasks", "cancelled", "q"].some(key => searchParams.has(key))) {
+      url.pathname = "/tasks";
+    } else {
+      url.pathname = "/today";
+    }
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
   }
-  return window.location.pathname + search;
+  return url.pathname + url.search;
 }
 
 export default function App() {
