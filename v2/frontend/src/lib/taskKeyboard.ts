@@ -29,6 +29,7 @@ interface TaskList {
 }
 
 export interface KeyboardScope {
+  announce: (message: string) => void;
   rows: Map<number, KeyboardRow>;
   list: TaskList | null;
 }

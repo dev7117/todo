@@ -17,7 +17,6 @@ const shortcuts = [
 ];
 
 export default function KeyboardLayer({ children, navigate }: { children: ReactNode; navigate: (to: string) => void }) {
-  const scope = useRef<KeyboardScope>({ rows: new Map(), list: null }).current;
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const origin = useRef<HTMLElement | null>(null);
@@ -27,6 +26,7 @@ export default function KeyboardLayer({ children, navigate }: { children: ReactN
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const scope = useRef<KeyboardScope>({ rows: new Map(), list: null, announce: setNotice }).current;
 
   useEffect(() => {
     if (!notice) return;
