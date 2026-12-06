@@ -12,19 +12,27 @@ const button = "btn btn-ghost btn-sm";
 const timeField = "field field-sm min-w-0 tabular";
 
 function clockLabel(hm: string) {
+  if (hm === "unknown") return "—";
   const hour = Number(hm.slice(0, 2));
   return `${hour % 12 || 12}:${hm.slice(3, 5)} ${hour < 12 ? "AM" : "PM"}`;
 }
 
 const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
 
-function scheduledLabel(stamp: string) {
-  // HA supplies wall time. Only its calendar date participates in weekday formatting.
+function overrideLabel(stamp: string) {
+  // The override helper stores a local date and clock without an offset.
   const [year, month, day] = stamp.slice(0, 10).split("-").map(Number);
   return `${weekday.format(Date.UTC(year, month - 1, day))} ${clockLabel(stamp.slice(11, 16))}`;
 }
 
-function summary(alarm: Snapshot) {
+function scheduledLabel(states: States, timeZone?: string) {
+  const clock = clockLabel(states.next_time);
+  if (!timeZone) return clock;
+  const day = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone }).format(new Date(states.next));
+  return `${day} ${clock}`;
+}
+
+function summary(alarm: Snapshot, timeZone?: string) {
   switch (alarm.status) {
     case "loading": return "Loading alarm…";
     case "unconfigured": return "Not configured.";
@@ -34,16 +42,16 @@ function summary(alarm: Snapshot) {
   const { next, source } = alarm.states;
   if (next === "unknown") return "No alarm scheduled";
   const suffix = source === "override" ? " · one-time" : "";
-  if (alarm.next_day === "other") return `No alarm tomorrow · next ${scheduledLabel(next)}${suffix}`;
+  if (alarm.next_day === "other") return `No alarm tomorrow · next ${scheduledLabel(alarm.states, timeZone)}${suffix}`;
   const day = alarm.next_day === "today" ? "Today" : "Tomorrow";
-  return `${day} ${clockLabel(next.slice(11, 16))}${suffix}`;
+  return `${day} ${clockLabel(alarm.states.next_time)}${suffix}`;
 }
 
 function formTime(form: HTMLFormElement) {
   return String(new FormData(form).get("time")).slice(0, 5) + ":00";
 }
 
-export default function AlarmCard() {
+export default function AlarmCard({ timeZone }: { timeZone?: string }) {
   const [alarm, setAlarm] = useState<Snapshot>({ status: "loading" });
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -100,7 +108,7 @@ export default function AlarmCard() {
       <button type="button" aria-expanded={expanded} aria-controls="alarm-details"
         onClick={() => setExpanded(open => !open)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left">
         <AlarmClock size={18} className="shrink-0" aria-hidden /><span id="alarm-title">Alarm</span>
-        <span className="min-w-0 flex-1 text-xs font-normal text-muted sm:text-sm">{!expanded && summary(alarm)}</span>
+        <span className="min-w-0 flex-1 text-xs font-normal text-muted sm:text-sm">{!expanded && summary(alarm, timeZone)}</span>
         {!expanded && states && awake && <span className="tag tag-success shrink-0">Awake</span>}
         {expanded && done && <span className="tag">Done for today</span>}
         <ChevronDown size={16} aria-hidden className={expanded ? "shrink-0 rotate-180" : "shrink-0"} />
@@ -110,13 +118,13 @@ export default function AlarmCard() {
       {states ? <div className="my-3">
         {states.next === "unknown" ? <p className="font-semibold">No alarm scheduled</p> : <>
           <div className="flex flex-wrap items-baseline gap-x-2">
-            <span className="text-2xl font-semibold tabular">{states.next_time === "unknown" ? "—" : clockLabel(states.next_time)}</span>
+            <span className="text-2xl font-semibold tabular">{clockLabel(states.next_time)}</span>
             <span className="text-sm text-muted">{states.source} · {states.next_enabled === "on" ? "enabled" : "disabled"}</span>
           </div>
-          <p className="text-xs text-muted">Scheduled <time dateTime={states.next}>{scheduledLabel(states.next)}</time></p>
+          <p className="text-xs text-muted">Scheduled <time dateTime={states.next}>{scheduledLabel(states, timeZone)}</time></p>
         </>}
       </div> : <p className="my-2 text-sm text-muted" role="status">
-        {summary(alarm)}
+        {summary(alarm, timeZone)}
       </p>}
       <div className="space-y-1 border-t border-edge py-3">
         <button type="button" role="switch" aria-checked={awake} aria-describedby="alarm-awake-hint"
@@ -137,7 +145,7 @@ export default function AlarmCard() {
             void request("/override", { time: formTime(e.currentTarget) });
           }}>
             <label htmlFor="alarm-override" className="text-sm font-medium">Tomorrow’s override</label>
-            {override && <p className="text-xs text-muted">Set for {scheduledLabel(override)}</p>}
+            {override && <p className="text-xs text-muted">Set for {overrideLabel(override)}</p>}
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <input id="alarm-override" name="time" type="time" step="60" min="04:00" max="11:59:59" required
                 className={timeField} defaultValue={override?.slice(11, 16) ?? ""} />

@@ -14,6 +14,7 @@ async function open(page: Page, states = normal, status = "ok", nextDay: string 
   await page.route("**/api/**", async route => {
     const path = new URL(route.request().url()).pathname;
     const json = path === "/api/alarm" ? { states, status, next_day: nextDay } :
+      path === "/api/bar" ? { tz: "America/Detroit", day: "2026-12-07" } :
       path === "/api/briefing/morning" ? { status: "unconfigured" } :
       path === "/api/agent-work" ? { waiting_on_dev: [] } : [];
     await route.fulfill({ json, status: path === "/api/alarm" && status === "unavailable" ? 503 : 200 });
@@ -25,16 +26,16 @@ async function open(page: Page, states = normal, status = "ok", nextDay: string 
 
 test.use({ timezoneId: "Pacific/Kiritimati" }); // The normal HA instant is already Wednesday here.
 
-for (const [name, day, next, source, label] of [
-  ["tomorrow", "tomorrow", normal.next, "weekday", "Tomorrow 6:45 AM"],
-  ["tomorrow override", "tomorrow", "2026-12-08T05:15:00-05:00", "override", "Tomorrow 5:15 AM · one-time"],
-  ["today before dawn", "today", normal.next, "weekday", "Today 6:45 AM"],
-  ["today override", "today", normal.next, "override", "Today 6:45 AM · one-time"],
-  ["after tomorrow", "other", "2026-12-14T06:45:00-05:00", "weekday", "No alarm tomorrow · next Mon 6:45 AM"],
+for (const [name, day, next, next_time, source, label] of [
+  ["tomorrow", "tomorrow", normal.next, normal.next_time, "weekday", "Tomorrow 6:45 AM"],
+  ["tomorrow override", "tomorrow", "2026-12-08T05:15:00-05:00", "05:15", "override", "Tomorrow 5:15 AM · one-time"],
+  ["today before dawn", "today", normal.next, normal.next_time, "weekday", "Today 6:45 AM"],
+  ["today override", "today", normal.next, normal.next_time, "override", "Today 6:45 AM · one-time"],
+  ["after tomorrow", "other", "2026-12-15T04:00:00Z", "23:00", "weekday", "No alarm tomorrow · next Mon 11:00 PM"],
 ]) {
   test(`collapsed summary: ${name}`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    const card = await open(page, { ...normal, next, source }, "ok", day);
+    const card = await open(page, { ...normal, next, next_time, source }, "ok", day);
     await expect(card.getByRole("button", { expanded: false })).toHaveAccessibleName(`Alarm ${label}`);
     await expect(page.locator("body")).not.toContainText(/2026-12-\d\dT|T06:45|-05:00/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -43,7 +44,7 @@ for (const [name, day, next, source, label] of [
 
 test("after-tomorrow override keeps one-time and Awake within the phone card", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const card = await open(page, { ...normal, next: "2026-12-14T10:15:00-05:00", source: "override", awake_today: "on" }, "ok", "other");
+  const card = await open(page, { ...normal, next: "2026-12-14T10:15:00-05:00", next_time: "10:15", source: "override", awake_today: "on" }, "ok", "other");
   const header = card.getByRole("button", { expanded: false });
   await expect(header).toHaveAccessibleName("Alarm No alarm tomorrow · next Mon 10:15 AM · one-time Awake");
   await expect(header.getByText("Awake", { exact: true })).toBeVisible();
@@ -128,7 +129,16 @@ test("click, Enter and Space toggle the controls; reload starts collapsed", asyn
   await expect(details).toBeHidden();
 });
 
-test("scheduled time keeps HA’s weekday and wall time", async ({ page }) => {
+test("UTC weekday alarm shows 7:00 AM in the summary and scheduled line", async ({ page }) => {
+  const card = await open(page, { ...normal, next: "2026-12-07T12:00:00+00:00", next_time: "07:00" });
+  const header = card.getByRole("button", { expanded: false });
+  await expect(header).toHaveAccessibleName("Alarm Tomorrow 7:00 AM");
+  await header.click();
+  await expect(card.getByText("7:00 AM", { exact: true })).toBeVisible();
+  await expect(card.getByText("Scheduled Mon 7:00 AM", { exact: true })).toBeVisible();
+});
+
+test("scheduled time keeps the app weekday in a different browser timezone", async ({ page }) => {
   const card = await open(page);
   await card.getByRole("button", { expanded: false }).click();
   await expect(card.getByText("Tue 6:45 AM", { exact: true })).toHaveAttribute("datetime", normal.next);

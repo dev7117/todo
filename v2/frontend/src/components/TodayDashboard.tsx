@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useBriefing, type Digest } from "../lib/briefing";
 import AlarmCard from "./AlarmCard";
 import MeetingsCard from "./MeetingsCard";
@@ -24,14 +24,15 @@ function Decisions({ decisions }: { decisions: Digest["decisions"] }) {
 }
 
 export default function TodayDashboard({ children, heading, quickAdd }: { children: ReactNode; heading: ReactNode; quickAdd: ReactNode }) {
+  const [timeZone, setTimeZone] = useState<string>();
   const { snapshot, refreshFailed } = useBriefing();
   // The heading sizes row one; reserve a collapsed card + gap below its baseline
   // for Briefing. Either expanded card can grow row two independently of tasks.
   return <div className="grid items-start gap-x-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-[fit-content(0)_auto_3.375rem_1fr]">
     <div className="min-w-0 lg:col-start-1 lg:row-start-1">{heading}</div>
     <div className="mb-6 min-w-0 space-y-2 lg:col-start-2 lg:row-span-3 lg:row-start-1">
-      <AlarmCard />
-      <MeetingsCard />
+      <AlarmCard timeZone={timeZone} />
+      <MeetingsCard onTimeZone={setTimeZone} />
     </div>
     <div className="min-w-0 lg:col-start-1 lg:row-start-2 lg:row-span-3">
       {quickAdd}

@@ -43,8 +43,7 @@ def valid_state(key: str, value: str) -> bool:
     if key == "next":
         if value == "unknown":
             return True
-        datetime.fromisoformat(value)
-        return "T" in value
+        return "T" in value and datetime.fromisoformat(value).tzinfo is not None
     if key == "source":
         return value in {"weekday", "weekend", "override", "unknown"}
     if key == "next_time":
@@ -147,17 +146,21 @@ def router(ha: HomeAssistant, local_now: Callable[[], datetime]) -> APIRouter:
             values = {key: ha.read(entity) for key, entity in STATES.items()}
             if not all(valid_state(key, value) for key, value in values.items()):
                 raise ValueError("Invalid alarm state")
+            next_day = None
+            if values["next"] != "unknown":
+                now = local_now()
+                local_next = datetime.fromisoformat(values["next"]).astimezone(now.tzinfo)
+                day = alarm_day(local_next)
+                # Before the reset, the coming morning also reads as today.
+                if day in (alarm_day(now), now.date()):
+                    next_day = "today"
+                elif day == override_date(now):
+                    next_day = "tomorrow"
+                else:
+                    next_day = "other"
         except Exception:
             # Transport errors can contain the configured origin or response body.
             return result("unavailable", 503)
-        now = local_now()
-        day = values["next"][:10]
-        if day == now.date().isoformat():
-            next_day = "today"
-        elif day == override_date(now).isoformat():
-            next_day = "tomorrow"
-        else:
-            next_day = None if day == "unknown" else "other"
         return result("ok", states=values, next_day=next_day)
 
     @api.get("")

@@ -32,7 +32,7 @@ function Timeline({ data, now }: { data: Schedule; now: number }) {
   </>;
 }
 
-export default function MeetingsCard() {
+export default function MeetingsCard({ onTimeZone }: { onTimeZone: (zone: string) => void }) {
   const [expanded, setExpanded] = useState(false);
   const [data, setData] = useState<Schedule | null>(null);
   const [failed, setFailed] = useState(false);
@@ -52,6 +52,8 @@ export default function MeetingsCard() {
         const reference = await bar.json();
         if (!reference.day || !reference.tz) throw new Error();
         const range = meetingWindow(reference);
+        if (controller.signal.aborted) return;
+        onTimeZone(reference.tz);
         const bounds = new URLSearchParams({
           start: new Date(range.days[0]).toISOString(), end: new Date(range.days[8]).toISOString(),
         });
@@ -78,7 +80,7 @@ export default function MeetingsCard() {
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };
-  }, []);
+  }, [onTimeZone]);
 
   const message = failed ? "Meetings unavailable" : "Loading meetings…";
   return <section aria-labelledby="meetings-title" className="well min-w-0">
