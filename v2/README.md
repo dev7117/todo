@@ -72,7 +72,7 @@ tests copy it before migration and check its source checksum afterward.
 
 `GET/POST /api/tasks` lists or creates tasks (default `todo`).
 `PATCH /api/tasks/{id}` accepts title, notes, status and nullable `parent_id`.
-Statuses are `inbox`, `todo`, `in_progress`, `waiting`, `done` and `cancelled`.
+Statuses are `todo`, `planning`, `in_progress`, `waiting`, `done` and `cancelled`.
 `POST /api/tasks/{id}/complete` sets `done`; `/reopen` sets `todo`.
 Only entering `done` sets `completed_at`; leaving it clears that timestamp.
 Identical edits are no-ops, including timestamps and history. Missing tasks or
