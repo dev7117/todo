@@ -33,7 +33,7 @@ def test_meetings_schema_nine_upgrade_and_reopen(tmp_path):
             assert tuple(conn.execute("SELECT title, project_id, agent, model, created_at, updated_at FROM tasks").fetchone()) == (
                 "Fold the sail", 1, "kite", "paper", "a", "b")
             assert conn.execute("SELECT id FROM meetings").fetchall() == []
-            assert [row["name"] for row in conn.execute("PRAGMA index_info(meetings_range)")] == ["start_at", "end_at"]
+            assert [row["name"] for row in conn.execute("PRAGMA index_info(meetings_range)")] == ["all_day", "start_at", "end_at"]
         reopened = migrate.migrate(db)
         assert reopened.applied == [] and reopened.schema_version == 10 and reopened.backup is None
 

@@ -125,27 +125,75 @@ def test_range_overlap_and_sort(client):
 
 def test_all_day_dst_and_partial_updates(client):
     row = client.post(API, json=DAY).json()
-    assert (row["start_at"], row["end_at"]) == ("2040-03-11T05:00:00.000000Z", "2040-03-12T04:00:00.000000Z")
+    assert (row["start_at"], row["end_at"]) == (DAY["start_at"], DAY["end_at"])
+
     def listed(start, end):
         return client.get(API, params={"start": start, "end": end}).json()
-    assert listed("2040-03-11T00:00Z", row["start_at"]) == []
-    assert listed("2040-03-12T03:59Z", row["end_at"]) == [row]
-    assert listed(row["end_at"], "2040-03-12T05:00Z") == []
+
+    assert listed("2040-03-11T00:00Z", "2040-03-11T05:00Z") == []
+    assert listed("2040-03-12T03:59Z", "2040-03-12T04:00Z") == [row]
+    assert listed("2040-03-12T04:00Z", "2040-03-12T05:00Z") == []
     path = f"{API}/{row['id']}"
     assert client.patch(path, json={"all_day": False}).status_code == 422
     assert client.patch(path, json={"end_at": "2040-03-11"}).status_code == 422
     later = client.patch(path, json={"end_at": "2040-03-13"}).json()
-    assert (later["start_at"], later["end_at"]) == (row["start_at"], "2040-03-13T04:00:00.000000Z")
+    assert (later["start_at"], later["end_at"]) == (row["start_at"], "2040-03-13")
     timed = client.patch(path, json={**TIMED, "all_day": False}).json()
     assert timed["all_day"] is False
     assert client.patch(path, json=DAY).json()["start_at"] == row["start_at"]
 
 
-def test_all_day_uses_configured_zone(tmp_path, monkeypatch):
-    monkeypatch.setenv("TODO_V2_TZ", "Asia/Tokyo")
-    with TestClient(create_app(replace(config.load(), db_path=tmp_path / "zone.db"))) as client:
-        row = client.post(API, json=DAY).json()
-    assert row["start_at"] == "2040-03-10T15:00:00.000000Z"
+def test_all_day_list_patch_and_repost(client):
+    body = {**DAY, "external_id": "paper-planning"}
+    created = client.post(API, json=body)
+    assert created.status_code == 201
+    bounds = {"start": "2040-03-11T00:00Z", "end": "2040-03-12T00:00Z"}
+    listed, = client.get(API, params=bounds).json()
+    assert listed == created.json()
+    patch = {"start_at": listed["start_at"], "end_at": listed["end_at"], "location": "Studio"}
+    changed = client.patch(f"{API}/{listed['id']}", json=patch).json()
+    assert changed["location"] == "Studio"
+    replay = client.post(API, json=listed)
+    assert replay.status_code == 200
+    row = replay.json()
+    assert (row["start_at"], row["end_at"]) == (DAY["start_at"], DAY["end_at"])
+    assert row == {**listed, "updated_at": row["updated_at"]}
+    assert row["updated_at"] != listed["updated_at"]
+    assert client.get(API, params=bounds).json() == [row]
+
+    # Metadata from another copy cannot set the database ID or audit fields.
+    copied = client.post(API, json={**listed, "id": 991, "created_at": "ignored", "external_id": None})
+    assert copied.status_code == 201
+    assert copied.json()["id"] not in (991, listed["id"])
+    assert copied.json()["created_at"] != "ignored"
+
+
+def test_all_day_dates_survive_timezone_change(tmp_path, monkeypatch):
+    db = tmp_path / "zone.db"
+    early = {"start": "2040-03-11T05:00Z", "end": "2040-03-11T08:00Z"}
+    late = {"start": "2040-03-12T04:00Z", "end": "2040-03-12T07:00Z"}
+    monkeypatch.setenv("TODO_V2_TZ", "America/Detroit")
+    with TestClient(create_app(replace(config.load(), db_path=db))) as client:
+        saved = client.post(API, json=DAY).json()
+        assert client.get(API, params=early).json() == [saved]
+        assert client.get(API, params=late).json() == []
+    monkeypatch.setenv("TODO_V2_TZ", "America/Los_Angeles")
+    with TestClient(create_app(replace(config.load(), db_path=db))) as client:
+        assert client.get(API, params=early).json() == []
+        listed, = client.get(API, params=late).json()
+        assert listed == saved
+        assert (listed["start_at"], listed["end_at"]) == (DAY["start_at"], DAY["end_at"])
+
+
+def test_mixed_meetings_sort_by_instant_then_id(client):
+    bounds = {"start": "2040-03-11T00:00Z", "end": "2040-03-12T00:00Z"}
+    def timed(start):
+        return client.post(API, json={**TIMED, "start_at": start, "end_at": bounds["end"]}).json()
+    later = timed("2040-03-11T06:00Z")
+    tied = timed("2040-03-11T05:00Z")
+    day = client.post(API, json=DAY).json()
+    earlier = timed("2040-03-11T04:00Z")
+    assert client.get(API, params=bounds).json() == [earlier, tied, day, later]
 
 
 @pytest.mark.parametrize("change", [

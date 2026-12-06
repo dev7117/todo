@@ -235,16 +235,17 @@ def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork
     def list_meetings(start: str, end: str) -> list[meetings.Meeting]:
         """List meetings overlapping the given timezone-aware datetimes, ordered by start and ID."""
         with meeting_errors():
-            return meetings.read_meetings(db_path, start, end)
+            return meetings.read_meetings(db_path, start, end, zone)
 
     @tool(MODIFY)
     def create_meeting(title: meetings.Title, start_at: str, end_at: str, all_day: StrictBool = False,
-                       location: MeetingLocation = None, notes: MeetingNotes = None, external_id: ExternalId = None) -> dict[str, Any]:
+                       location: MeetingLocation = None, notes: MeetingNotes = None, external_id: ExternalId = None,
+                       id: MeetingId = MISSING, created_at: str = MISSING, updated_at: str = MISSING) -> dict[str, Any]:
         """Create a meeting or replace it by external_id. Use aware datetimes or all-day dates with an exclusive end."""
         body = meetings.CreateMeeting(title=title, start_at=start_at, end_at=end_at, all_day=all_day,
                                       location=location, notes=notes, external_id=external_id)
         with meeting_errors():
-            meeting, created = meetings.save_meeting(db_path, body, zone)
+            meeting, created = meetings.save_meeting(db_path, body)
             return {"meeting": meeting.model_dump(), "created": created}
 
     @tool(MODIFY)
@@ -256,7 +257,7 @@ def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork
                   "location": location, "notes": notes, "external_id": external_id}
         body = meetings.EditMeeting(**{key: value for key, value in fields.items() if value is not MISSING})
         with meeting_errors():
-            return meetings.edit_meeting(db_path, meeting_id, body, zone)
+            return meetings.edit_meeting(db_path, meeting_id, body)
 
     @tool(MODIFY)
     def delete_meeting(meeting_id: MeetingId) -> dict[str, int]:

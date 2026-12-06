@@ -349,11 +349,17 @@ def test_meeting_tools_round_trip(client):
     changed = call(client, "create_meeting", **{**body, "title": "Sprint planning"})
     assert changed["created"] is False and changed["meeting"]["id"] == row["id"]
     bounds = {"start": "2040-01-10T12:00Z", "end": "2040-01-10T15:00Z"}
-    assert call(client, "list_meetings", **bounds) == [changed["meeting"]]
+    listed, = call(client, "list_meetings", **bounds)
+    assert listed == changed["meeting"]
+    assert (listed["start_at"], listed["end_at"]) == (body["start_at"], body["end_at"])
     key = {"meeting_id": row["id"]}
     updated = call(client, "update_meeting", **key, location="Studio", notes=None)
     assert updated["location"] == "Studio" and updated["notes"] is None and updated["external_id"] == "null"
     assert client.get("/api/meetings", params=bounds).json() == [updated]
+    replay = call(client, "create_meeting", **listed)
+    assert replay["created"] is False
+    assert replay["meeting"] == {**listed, "updated_at": replay["meeting"]["updated_at"]}
+    assert call(client, "list_meetings", **bounds) == [replay["meeting"]]
     assert "End must be after start" in tool_error(client, "update_meeting", **key, end_at=body["start_at"])
     for bad_id in ("1", True, 0):
         assert "meeting_id" in tool_error(client, "delete_meeting", meeting_id=bad_id)

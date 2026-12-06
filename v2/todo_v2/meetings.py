@@ -1,4 +1,4 @@
-"""Native meetings. All comparisons use fixed-width UTC timestamps."""
+"""Native meetings use local dates for all-day events and UTC instants for timed events."""
 from contextlib import closing
 from datetime import date, datetime, time, timezone
 import sqlite3
@@ -36,6 +36,13 @@ class CreateMeeting(BaseModel):
     external_id: str | None = None
 
 
+class PostMeeting(CreateMeeting):
+    # A listed meeting can be submitted verbatim. SQLite owns these three fields.
+    id: MeetingId = Field(default=MISSING, exclude=True)
+    created_at: str = Field(default=MISSING, exclude=True)
+    updated_at: str = Field(default=MISSING, exclude=True)
+
+
 class EditMeeting(CreateMeeting):
     title: Title = MISSING
     start_at: str = MISSING
@@ -49,21 +56,23 @@ class Meeting(CreateMeeting):
     updated_at: str
 
 
-def instant(value: str, day_zone: ZoneInfo | None = None) -> str:
+def instant(value: str) -> str:
     try:
-        if day_zone is None:
-            stamp = datetime.fromisoformat(value)
-            if stamp.tzinfo is None:
-                raise ValueError
-        else:
-            day = date.fromisoformat(value)
-            if day.isoformat() != value:
-                raise ValueError
-            stamp = datetime.combine(day, time.min, day_zone)
+        stamp = datetime.fromisoformat(value)
+        if stamp.tzinfo is None:
+            raise ValueError
         return stamp.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
     except (ValueError, OverflowError):
-        detail = "Use YYYY-MM-DD for all-day dates" if day_zone else "Use a timezone-aware ISO datetime"
-        raise HTTPException(422, detail) from None
+        raise HTTPException(422, "Use a timezone-aware ISO datetime") from None
+
+
+def calendar_date(value: str) -> str:
+    try:
+        if date.fromisoformat(value).isoformat() != value:
+            raise ValueError
+        return value
+    except ValueError:
+        raise HTTPException(422, "Use YYYY-MM-DD for all-day dates") from None
 
 
 def check_range(start: str, end: str):
@@ -71,13 +80,32 @@ def check_range(start: str, end: str):
         raise HTTPException(422, "End must be after start")
 
 
-def read_meetings(db_path: Path, start: str, end: str):
+def read_meetings(db_path: Path, start: str, end: str, zone: ZoneInfo):
     start, end = instant(start), instant(end)
     check_range(start, end)
+    first, last = datetime.fromisoformat(start), datetime.fromisoformat(end)
+    # A local midnight is less than one day from UTC midnight. Narrow the indexed
+    # date scan before comparing candidate meetings at their exact zoned midnights.
+    first_day = date.fromordinal(max(date.min.toordinal(), first.toordinal() - 1))
+    last_day = date.fromordinal(min(date.max.toordinal(), last.toordinal() + 1))
     with closing(connect(db_path)) as conn:
-        rows = conn.execute(f"SELECT {COLUMNS} FROM meetings WHERE start_at < ? AND end_at > ? ORDER BY start_at, id",
-                            (end, start))
-        return [Meeting.model_validate(dict(row)) for row in rows]
+        rows = conn.execute(
+            f"SELECT {COLUMNS} FROM meetings WHERE (all_day = 0 AND start_at < ? AND end_at > ?) "
+            "OR (all_day = 1 AND start_at <= ? AND end_at >= ?)",
+            (end, start, last_day.isoformat(), first_day.isoformat()),
+        )
+        matches = []
+        for row in rows:
+            if row["all_day"]:
+                begins = datetime.combine(date.fromisoformat(row["start_at"]), time.min, zone)
+                ends = datetime.combine(date.fromisoformat(row["end_at"]), time.min, zone)
+                if begins >= last or ends <= first:
+                    continue
+            else:
+                begins = datetime.fromisoformat(row["start_at"])
+            # Use elapsed time so a repeated local midnight ties with its UTC instant.
+            matches.append((begins - first, row["id"], Meeting.model_validate(dict(row))))
+    return [meeting for _, _, meeting in sorted(matches)]
 
 
 def get(conn, meeting_id: int) -> Meeting:
@@ -87,14 +115,14 @@ def get(conn, meeting_id: int) -> Meeting:
     return Meeting.model_validate(dict(row))
 
 
-def normalized_fields(body: CreateMeeting, zone: ZoneInfo, current: Meeting | None = None) -> dict:
+def normalized_fields(body: CreateMeeting, current: Meeting | None = None) -> dict:
     fields = body.model_dump(exclude_unset=current is not None)
     all_day = fields.get("all_day", current.all_day if current else False)
     if current and all_day != current.all_day and not {"start_at", "end_at"} <= fields.keys():
         raise HTTPException(422, "Supply both bounds when changing all_day")
     for key in ("start_at", "end_at"):
         if key in fields:
-            fields[key] = instant(fields[key], zone if all_day else None)
+            fields[key] = calendar_date(fields[key]) if all_day else instant(fields[key])
     merged = current.model_dump() | fields if current else fields
     check_range(merged["start_at"], merged["end_at"])
     return fields
@@ -115,8 +143,8 @@ def update(conn, current: Meeting, fields: dict) -> Meeting:
     return get(conn, current.id)
 
 
-def save_meeting(db_path: Path, body: CreateMeeting, zone: ZoneInfo) -> tuple[Meeting, bool]:
-    fields = normalized_fields(body, zone)
+def save_meeting(db_path: Path, body: CreateMeeting) -> tuple[Meeting, bool]:
+    fields = normalized_fields(body)
     with closing(connect(db_path)) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(f"SELECT {COLUMNS} FROM meetings WHERE external_id = ?", (body.external_id,)).fetchone()
@@ -131,11 +159,11 @@ def save_meeting(db_path: Path, body: CreateMeeting, zone: ZoneInfo) -> tuple[Me
         return get(conn, cursor.lastrowid), True
 
 
-def edit_meeting(db_path: Path, meeting_id: int, body: EditMeeting, zone: ZoneInfo) -> Meeting:
+def edit_meeting(db_path: Path, meeting_id: int, body: EditMeeting) -> Meeting:
     with closing(connect(db_path)) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         current = get(conn, meeting_id)
-        return update(conn, current, normalized_fields(body, zone, current))
+        return update(conn, current, normalized_fields(body, current))
 
 
 def remove_meeting(db_path: Path, meeting_id: int):
@@ -149,17 +177,17 @@ def router(db_path: Path, zone: ZoneInfo) -> APIRouter:
 
     @api.get("")
     def list_meetings(bounds: Annotated[MeetingRange, Query()]) -> list[Meeting]:
-        return read_meetings(db_path, bounds.start, bounds.end)
+        return read_meetings(db_path, bounds.start, bounds.end, zone)
 
     @api.post("", status_code=201, responses={200: {"model": Meeting}})
-    def create_meeting(body: CreateMeeting, response: Response) -> Meeting:
-        meeting, created = save_meeting(db_path, body, zone)
+    def create_meeting(body: PostMeeting, response: Response) -> Meeting:
+        meeting, created = save_meeting(db_path, body)
         response.status_code = 201 if created else 200
         return meeting
 
     @api.patch("/{meeting_id}")
     def patch_meeting(meeting_id: MeetingId, body: EditMeeting) -> Meeting:
-        return edit_meeting(db_path, meeting_id, body, zone)
+        return edit_meeting(db_path, meeting_id, body)
 
     @api.delete("/{meeting_id}", status_code=204)
     def delete_meeting(meeting_id: MeetingId):

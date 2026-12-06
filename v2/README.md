@@ -406,18 +406,22 @@ A meeting overlaps when `start_at < end AND end_at > start`. Touching either
 edge is excluded.
 
 Creation requires a trimmed `title` of 1–200 characters, `start_at` and `end_at`.
-Timed meetings take timezone-aware ISO datetimes. With `all_day: true`, both
-bounds must be `YYYY-MM-DD` dates in `TODO_V2_TZ` (default `America/Detroit`).
-The start is local midnight on the first day and the exclusive end is local
-midnight after the last day. For one day, use consecutive dates. Equal or
-reversed bounds return 422. Responses and storage use UTC instants with six
-fractional digits and a trailing `Z` for both kinds of meeting.
+Timed meetings take timezone-aware ISO datetimes and return UTC instants with
+six fractional digits and a trailing `Z`. With `all_day: true`, REST and MCP
+accept, store and return `YYYY-MM-DD` dates. The end date is exclusive, so a
+one-day meeting uses consecutive dates. Equal or reversed bounds return 422.
+Range filtering and sorting interpret these dates at local midnight in
+`TODO_V2_TZ` (default `America/Detroit`). Changing that setting changes which
+UTC instants correspond to midnight and preserves the stored calendar dates.
 
 Optional `location` (up to 200 characters), `notes` (up to 4000 characters) and
 `external_id` accept strings or null. Creating with the same non-null
 `external_id` replaces the meeting's fields, keeping its ID and creation time.
 Omitted optional fields take their defaults on replacement. An omitted or null
 external ID always creates a new row. Identical writes preserve `updated_at`.
+REST POST and MCP `create_meeting` accept the full listed meeting. Its `id`,
+`created_at` and `updated_at` are server-managed and ignored on submission.
+Only `external_id` identifies a row for replacement.
 
 PATCH and MCP updates preserve omitted fields. Pass both bounds when changing
 `all_day`. Assigning another meeting's external ID returns 409, missing IDs
