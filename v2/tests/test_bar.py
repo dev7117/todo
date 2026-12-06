@@ -98,7 +98,7 @@ def test_focus_counts_and_patch_refresh(client, monkeypatch):
     fern, other = project(client), project(client, "Paper Kites")
     task = add(client, "Fold the wings !t", project_id=other)
     active = add(client, "Mist the pots", area="personal", project_id=fern)
-    assert_work_rejected(client, "Inbox capture", area="work")
+    assert_work_rejected(client, "Quick capture", area="work")
     assert (active["status"], active["project"]) == ("todo", "Fern Shelf")
     path = f'/api/tasks/{active["id"]}'
     assert client.patch(path, json={"status": "in_progress"}).status_code == 200
@@ -169,7 +169,7 @@ def test_work_focus_rejected_even_with_empty_title_or_personal_tokens(client, te
 @pytest.mark.parametrize("area", ["@p", "@personal", "@home"])
 def test_personal_token_overrides_widget_project(client, area):
     task = add(client, f"Turn the pots {area}", project_id=project(client))
-    assert (task["title"], task["status"], task["project"]) == ("Turn the pots", "inbox", None)
+    assert (task["title"], task["status"], task["project"]) == ("Turn the pots", "todo", None)
 
 
 def test_unknown_mention_stays_in_title(client):

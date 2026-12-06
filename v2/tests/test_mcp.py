@@ -117,7 +117,7 @@ def test_work_items_are_rejected_before_capture(client):
 
     task = call(client, "create_task", title="Paper astrolabe", area="personal", customer="")
     idea = call(client, "capture_idea", title="Ribbon sextant", area="personal", customer="", source="sketchbook")
-    assert task["status"] == "inbox" and idea["status"] == "seed"
+    assert task["status"] == "todo" and idea["status"] == "seed"
     required = {"get_task": {"task_id": task["id"]}, "get_idea": {"idea_id": idea["id"]},
                 "search_tasks": {"query": "paper"}}
     for name in READS:
@@ -149,7 +149,7 @@ def test_writes_and_reads(client, monkeypatch):
     assert client.get("/api/ideas").json() == [{**idea_row, "legacy_id": None}]
 
     task = call(client, "create_task", title="Prism lantern frame", notes="Cut a paper ring")
-    assert task["status"] == "inbox" and task["project_id"] is None and task["parent_id"] is None
+    assert task["status"] == "todo" and task["project_id"] is None and task["parent_id"] is None
     assert task["today_on"] is None and not task["is_today"] and task["completed_at"] is None
     history = client.get(f"/api/tasks/{task['id']}/history").json()
     assert [h["field"] for h in history] == ["create"]
@@ -162,8 +162,8 @@ def test_writes_and_reads(client, monkeypatch):
     assert call(client, "search_tasks", query="prism lantern") == [hit for hit in hits if hit["kind"] == "task"]
     assert call(client, "list_projects") == [project]
     assert call(client, "get_overview") == {
-        "projects": [project], "today": [today], "inbox": [task], "open_ideas": [idea_row],
-        "counts": {"projects": 1, "today": 1, "inbox": 1, "open_ideas": 1},
+        "projects": [project], "today": [today], "todo": [today, task], "open_ideas": [idea_row],
+        "counts": {"projects": 1, "today": 1, "todo": 2, "open_ideas": 1},
     }
 
     def forbidden_poll(self):
@@ -229,7 +229,7 @@ def test_tools_expose_only_public_columns(client, tmp_path):
     assert call(client, "get_task", task_id=task["id"]) == today
     assert call(client, "list_tasks") == [today]
     overview = call(client, "get_overview")
-    assert overview["today"] == overview["inbox"] == [today]
+    assert overview["today"] == overview["todo"] == [today]
     assert call(client, "get_idea", idea_id=idea["id"]) == idea
     idea.pop("blocks")
     project.pop("legacy_id")

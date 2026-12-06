@@ -182,3 +182,27 @@ def test_a_db_ahead_of_this_build_is_refused(db: Path, migrations: Path) -> None
 
     with pytest.raises(RuntimeError, match="doesn't know"):
         migrate.migrate(db, migrations)
+
+
+@pytest.mark.parametrize("repair", [False, True])
+def test_foreign_key_opt_out_checks_before_commit_and_restores_enforcement(db, migrations, repair):
+    migrate.migrate(db, migrations)
+    sql = """-- foreign_keys=OFF
+CREATE TABLE links (task_id INTEGER REFERENCES tasks(id));
+INSERT INTO links VALUES (19);
+"""
+    if repair:
+        sql += "INSERT INTO tasks (id,title,created_at,updated_at) VALUES (19,'Fold a kite','first','last');"
+    add_migration(migrations, "links", sql)
+    with closing(migrate.connect(db, isolation_level=None)) as conn:
+        migration = migrate.discover(migrations)[-1]
+        if repair:
+            migrate._apply(conn, migration)
+            assert conn.execute("SELECT task_id FROM links").fetchone()[0] == 19
+        else:
+            with pytest.raises(sqlite3.IntegrityError, match="Foreign key violation"):
+                migrate._apply(conn, migration)
+            assert "links" not in tables(db)
+        assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        expected = migration.version if repair else LATEST
+        assert migrate.schema_version(conn) == conn.execute("PRAGMA user_version").fetchone()[0] == expected

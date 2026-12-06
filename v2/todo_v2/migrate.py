@@ -106,17 +106,27 @@ def migrate(db_path: Path, directory: Path | None = None) -> MigrationResult:
 def _apply(conn: sqlite3.Connection, migration: Migration) -> None:
     # One script per migration: its SQL, its record and user_version commit together or not at all.
     # Version and name come from the validated file name, so formatting them in is safe.
+    sql = migration.path.read_text()
+    # A table rebuild can opt out on its first line. SQLite only allows this outside BEGIN.
+    suspend_keys = sql.startswith("-- foreign_keys=OFF\n")
     script = (
         "BEGIN;\n"
-        f"{migration.path.read_text()}\n;\n"
+        f"{sql}\n;\n"
         "INSERT INTO schema_migrations (version, name, applied_at) "
         f"VALUES ({migration.version}, '{migration.name}', '{now()}');\n"
-        f"PRAGMA user_version = {migration.version};\n"
-        "COMMIT;"
+        f"PRAGMA user_version = {migration.version};"
     )
+    if suspend_keys:
+        conn.execute("PRAGMA foreign_keys=OFF")
     try:
         conn.executescript(script)
+        if suspend_keys and conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
+            raise sqlite3.IntegrityError(f"Foreign key violation in {migration.path.name}")
+        conn.execute("COMMIT")
     except BaseException:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         raise
+    finally:
+        if suspend_keys:
+            conn.execute("PRAGMA foreign_keys=ON")

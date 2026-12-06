@@ -7,7 +7,7 @@ import type { Project } from "../lib/projects";
 import { canParent, type HistoryEntry, request, statuses, type Status, type Task } from "../lib/tasks";
 
 const glyphs: Record<Status, string> = {
-  inbox: "▣", todo: "○", in_progress: "◐", waiting: "◷", done: "●", cancelled: "⊘",
+  todo: "○", planning: "◇", in_progress: "◐", waiting: "◷", done: "●", cancelled: "⊘",
 };
 
 function historyValue(entry: HistoryEntry, value: string | null) {
@@ -17,7 +17,7 @@ function historyValue(entry: HistoryEntry, value: string | null) {
       return blocks.length ? blocks.map((block) => `${block.kind === "note" ? "Note" : block.done ? "Checked" : "Unchecked"}: ${block.body}`).join("; ") : "No blocks";
     } catch { return "Blocks updated"; }
   }
-  if (entry.field === "status") return statuses[value as Status] ?? value;
+  if (entry.field === "status") return value === "inbox" ? "Inbox" : statuses[value as Status] ?? value;
   if (entry.field === "project_id") return value === null ? "No project" : `Project #${value}`;
   if (entry.field === "parent_id") return value === null ? "No parent" : `Task #${value}`;
   return value || "Empty";

@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
   const ago = (days: number) => new Date(Date.now() - days * 86400000).toISOString();
   const tasks = [
     ...["Draft", "Review", "Publish"].map((title, i) => seed(i + 1, title, "todo", true)),
-    seed(4, "Sort donations", "inbox"), seed(5, "Check inventory", "inbox"),
+    seed(4, "Sort donations", "planning"), seed(5, "Check inventory", "planning"),
     { ...seed(6, "Shelve returns", "done", true), project_id: 1, notes: "Annex", completed_at: ago(12) },
     { ...seed(7, "Order labels", "done", true), notes: "Annex", completed_at: ago(2) },
     { ...seed(8, "Audit shelves", "done"), project_id: 2, completed_at: ago(40) },
@@ -141,7 +141,7 @@ test("editing, composition, native selects and open dialogs own their keys", asy
   await page.keyboard.press("ArrowDown");
   for (const key of ["j", "x", "c", "/", "?", "Control+k"]) await page.keyboard.press(key);
   await expect(options).toHaveAccessibleName("Change status");
-  await expect(options.getByRole("button", { name: "Inbox" })).toBeFocused();
+  await expect(options.getByRole("button", { name: "Todo" })).toBeFocused();
   // Walk both tab boundaries and return to the exact invoker.
   await options.getByRole("button", { name: "Cancelled" }).focus();
   await page.keyboard.press("Tab");
@@ -201,32 +201,32 @@ test("a reloaded filter scopes commands and focus recovers when a task leaves th
 test("board navigation and status moves keep focus on the card", async ({ page }) => {
   await page.getByRole("link", { name: "Tasks", exact: true }).click();
   const card = (name: string) => page.getByRole("button", { name: new RegExp("^" + name + " ") });
-  const first = card("Sort donations");
+  const first = card("Draft");
   await expect(first).toBeVisible();
   await page.keyboard.press("j"); await expect(first).toBeFocused();
   await page.keyboard.press("k"); await expect(first).toBeFocused();
-  await page.keyboard.press("j"); await expect(card("Check inventory")).toBeFocused();
-  await page.keyboard.press("]"); await expect(card("Review")).toBeFocused();
-  await page.keyboard.press("["); await expect(card("Check inventory")).toBeFocused();
+  await page.keyboard.press("j"); await expect(card("Review")).toBeFocused();
+  await page.keyboard.press("]"); await expect(card("Check inventory")).toBeFocused();
+  await page.keyboard.press("["); await expect(card("Review")).toBeFocused();
   await page.keyboard.press("k");
-  for (const [key, status] of [["l", "To do"], ["ArrowRight", "In progress"], ["l", "Waiting"], ["h", "In progress"], ["ArrowLeft", "To do"]]) {
+  for (const [key, status] of [["l", "Planning"], ["ArrowRight", "In progress"], ["l", "Waiting"], ["h", "In progress"], ["ArrowLeft", "Planning"]]) {
     await page.keyboard.press(key);
-    await expect(page.getByRole("region", { name: status, exact: true }).getByRole("button", { name: /Sort donations/ })).toBeFocused();
+    await expect(page.getByRole("region", { name: status, exact: true }).getByRole("button", { name: /^Draft / })).toBeFocused();
   }
   for (const key of ["s", "Control+k"]) {
     await page.keyboard.press(key); await expect(page.getByRole("dialog")).toBeVisible();
     await page.keyboard.press("Escape"); await expect(first).toBeFocused();
   }
   await first.dispatchEvent("keydown", { key: "l", isComposing: true });
-  await expect(page.getByRole("region", { name: "To do" }).getByRole("button", { name: /Sort donations/ })).toBeFocused();
+  await expect(page.getByRole("region", { name: "Planning" }).getByRole("button", { name: /^Draft / })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Sort donations");
+  await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Draft");
   await page.locator("main").focus();
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/\/tasks$/);
   await expect(page.getByLabel("New task", { exact: true })).toBeEnabled();
   await page.keyboard.press("c"); await page.keyboard.type("Deliver books"); await page.keyboard.press("Enter");
-  await expect(page.getByRole("region", { name: "To do" }).getByRole("button", { name: /Deliver books/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Todo" }).getByRole("button", { name: /Deliver books/ })).toBeVisible();
 });
 
 test("board filters combine, survive reload and clear back to defaults", async ({ page }) => {

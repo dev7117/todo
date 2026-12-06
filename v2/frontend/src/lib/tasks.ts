@@ -1,5 +1,5 @@
 export const statuses = {
-  inbox: "Inbox", todo: "To do", in_progress: "In progress",
+  todo: "Todo", planning: "Planning", in_progress: "In progress",
   waiting: "Waiting", done: "Done", cancelled: "Cancelled",
 };
 export type Status = keyof typeof statuses;

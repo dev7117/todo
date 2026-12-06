@@ -258,10 +258,11 @@ class Importer:
         self.counts["blocks"] += 1
 
     def insert_task(self, row, stamp):
+        status = "todo" if row["status"] == "inbox" else row["status"]
         new = self.entity("tasks", row, "tasks", """
             INSERT INTO tasks (legacy_id,title,notes,status,project_id,created_at,updated_at,completed_at)
             VALUES (?,?,?,?,?,?,?,?)
-        """, (row["id"], row["title"], row["notes"], row["status"], self.project_id(row),
+        """, (row["id"], row["title"], row["notes"], status, self.project_id(row),
               row["created_at"], row["updated_at"], row["completed_at"]))
         self.dest.execute("""
             INSERT INTO task_history (task_id,timestamp,field,new_value) VALUES (?,?,'create',?)
@@ -337,7 +338,7 @@ def run(source, destination, dry_run, skip, to_idea, allow_existing=False):
             # also covers current schemas and runs under the import's write lock.
             uri = f"{destination.resolve().as_uri()}?mode=ro"
             with closing(sqlite3.connect(uri, uri=True)) as existing:
-                if migrate.schema_version(existing) < 7:
+                if migrate.schema_version(existing) < migrate.discover()[-1].version:
                     guard_existing(existing, dry_run, allow_existing)
         destination.parent.mkdir(parents=True, exist_ok=True)
         migrate.migrate(destination)

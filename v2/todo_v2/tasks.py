@@ -13,7 +13,7 @@ from .db import connect, now
 TASK_COLUMNS = "id, title, notes, status, parent_id, project_id, created_at, updated_at, completed_at, today_on"
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-Status = Literal["inbox", "todo", "in_progress", "waiting", "done", "cancelled"]
+Status = Literal["todo", "planning", "in_progress", "waiting", "done", "cancelled"]
 Parent = Annotated[int, Field(strict=True, gt=0)]
 
 

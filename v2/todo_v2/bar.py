@@ -89,7 +89,7 @@ def capture(conn, body: Capture, day: str) -> dict:
         row = ideas.insert_idea(conn, ideas.CreateIdea(title=title, summary=body.notes, project_id=project_id))
         return {"kind": "idea", "id": row["id"], "title": title, "customer": None, "project": display}
 
-    status = "in_progress" if doing else "todo" if project or today else "inbox"
+    status = "in_progress" if doing else "todo"
     task = tasks.insert_task(conn, tasks.CreateTask(title=title, notes=body.notes, today=today),
                              day, status=status, project_id=project_id)
     return {"kind": "task", "id": task["id"], "title": title, "today": today, "status": status, "project": display}
@@ -124,7 +124,7 @@ def router(db_path: Path, local_date: Callable[[], str], zone: ZoneInfo) -> APIR
                       "area": "personal", "customer": None, "overdue": False, "due_on": None, "priority": 0,
                       "today": r["today_on"] is not None and r["today_on"] <= day} for r in rows]
             counts = dict(conn.execute(f"""
-                SELECT count(*) FILTER (WHERE status = 'inbox') AS inbox,
+                SELECT 0 AS inbox,
                        count(*) FILTER (WHERE status = 'waiting') AS waiting,
                        count(*) FILTER (WHERE status = 'in_progress') AS in_progress,
                        count(*) FILTER (WHERE status NOT IN ('done', 'cancelled')) AS open,
