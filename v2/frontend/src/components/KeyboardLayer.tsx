@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Keyboard, X } from "lucide-react";
+import { X } from "lucide-react";
 import { composing, type KeyboardRow, type KeyboardScope, shortcutBlocked, TaskKeyboard, visibleRows } from "../lib/taskKeyboard";
 import { request, statuses, type Status } from "../lib/tasks";
 
@@ -9,14 +9,19 @@ const titles: Record<Mode, string> = {
   commands: "Command palette", status: "Change status", project: "Move to project",
   help: "Keyboard shortcuts", create: "Quick add task",
 };
-const shortcuts = [
-  ["j / ↓", "Next task"], ["k / ↑", "Previous task"], ["Enter", "Open focused task"],
-  ["x", "Toggle task selection"], ["s", "Change status"], ["c", "Create task"],
-  ["/", "Focus search"], ["⌘ K / Ctrl K", "Open command palette"],
-  ["Esc", "Close or clear selection"], ["?", "Show shortcuts"],
-];
+const shortcutGroups = {
+  Navigate: [
+    ["/", "Focus search"], ["Ctrl K / Cmd K", "Open command palette"],
+    ["Esc", "Close or clear selection"], ["?", "Show shortcuts"],
+  ],
+  Tasks: [
+    ["j / ↓", "Next task"], ["k / ↑", "Previous task"], ["Enter", "Open focused task"],
+    ["x", "Toggle task selection"], ["s", "Change status"], ["c", "Create task"],
+  ],
+  Board: [["h / l · ← / →", "Move card one column"], ["[ / ]", "Focus adjacent column"]],
+};
 
-export default function KeyboardLayer({ children, navigate }: { children: ReactNode; navigate: (to: string) => void }) {
+export default function KeyboardLayer({ children, navigate }: { children: (showShortcuts: () => void) => ReactNode; navigate: (to: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const origin = useRef<HTMLElement | null>(null);
@@ -166,7 +171,7 @@ export default function KeyboardLayer({ children, navigate }: { children: ReactN
         case "?": open("help"); break;
         case "Escape":
           if (selected.length) selected.forEach((row) => row.select(false));
-          else if (/^\/tasks\/\d+\/?$/.test(location.pathname)) go("/");
+          else if (/^\/tasks\/\d+\/?$/.test(location.pathname)) go("/tasks");
           else return;
           break;
         default: return;
@@ -199,7 +204,8 @@ export default function KeyboardLayer({ children, navigate }: { children: ReactN
     action("Open Ideas", () => go("/ideas"));
     action("Open Projects", () => go("/projects"));
     action("Open Today", () => go("/today"));
-    action("Open task list", () => go("/"));
+    action("Open task list", () => go("/tasks"));
+    action("Show keyboard shortcuts", () => open("help"));
   } else if (mode === "status") {
     for (const [status, label] of Object.entries(statuses)) action(label, () => void apply({ status }, label));
   } else if (mode === "project") {
@@ -209,10 +215,7 @@ export default function KeyboardLayer({ children, navigate }: { children: ReactN
   const matches = actions.filter(({ label }) => label.toLowerCase().includes(query.trim().toLowerCase()));
 
   return <TaskKeyboard.Provider value={scope}>
-    {children}
-    <button className="btn btn-ghost btn-sm fixed bottom-4 right-4 z-30" aria-label="Keyboard shortcuts" onClick={() => open("help")}>
-      <Keyboard size={16} aria-hidden="true" /> ?
-    </button>
+    {children(() => open("help"))}
     <div role="status" className={notice ? "popover fixed bottom-4 left-4 z-30 px-4 py-2 text-sm" : "sr-only"}>{notice}</div>
     <dialog ref={dialog} className="keyboard-dialog popover" aria-labelledby="keyboard-title"
       onCancel={(event) => { event.preventDefault(); if (!busy) close(); }}
@@ -244,9 +247,14 @@ export default function KeyboardLayer({ children, navigate }: { children: ReactN
           <h2 id="keyboard-title" className="section-title">{titles[mode]}</h2>
           <button className="btn btn-quiet btn-sm" aria-label="Close dialog" disabled={busy} onClick={close}><X size={16} /></button>
         </div>
-        {mode === "help" ? <dl className="divide-y divide-edge">
-          {[...(scope.list?.board ? [["h / l · ← / →", "Move card one column"], ["[ / ]", "Focus adjacent column"]] : []), ...shortcuts].map(([key, label]) => <div key={key} className="flex items-center justify-between py-2"><dt>{label}</dt><dd><kbd className="tag">{key}</kbd></dd></div>)}
-        </dl> : <>
+        {mode === "help" ? Object.entries(shortcutGroups).map(([group, shortcuts]) =>
+          (group !== "Board" || scope.list?.board) && <section key={group} className="mt-4">
+            <h3 className="eyebrow">{group}</h3>
+            <dl className="divide-y divide-edge">{shortcuts.map(([key, label]) =>
+              <div key={key} className="flex items-center justify-between gap-3 py-1.5 text-sm">
+                <dt>{label}</dt><dd><kbd className="tag">{key}</kbd></dd>
+              </div>)}</dl>
+          </section>) : <>
           {(mode === "project" || mode === "status" || (mode === "commands" && rows.length > 0)) &&
             <p className="mb-3 text-sm text-muted">{rows.length === 1 ? rows[0].task.title : `${rows.length} tasks selected`}</p>}
           <input ref={search} className="field mb-2 w-full" aria-label={mode === "create" ? "Task title" : "Filter choices"}
