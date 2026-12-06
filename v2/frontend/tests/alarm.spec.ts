@@ -117,6 +117,8 @@ test("click, Enter and Space toggle the controls; reload starts collapsed", asyn
   await toggle.press("Enter");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await toggle.press("Tab");
+  await expect(page.getByRole("button", { name: /^Meetings/ })).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(page.getByLabel("New task")).toBeFocused();
   await toggle.press("Space");
   await expect(toggle).toHaveAttribute("aria-expanded", "true");

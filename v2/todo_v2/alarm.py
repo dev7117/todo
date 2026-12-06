@@ -1,6 +1,6 @@
 """The Today alarm reads fixed HA states and writes only the named helpers."""
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import json
 import re
 from typing import Literal
@@ -120,15 +120,20 @@ def canonical_time(value: str) -> str:
     return value
 
 
+def alarm_day(now: datetime) -> date:
+    """Local date of the 4 AM reset that opened the current alarm day."""
+    return now.date() - timedelta(days=1) if now.hour < 4 else now.date()
+
+
+def override_date(now: datetime) -> date:
+    return alarm_day(now) + timedelta(days=1)
+
+
 def router(ha: HomeAssistant, local_now: Callable[[], datetime]) -> APIRouter:
     api = APIRouter(prefix="/api/alarm")
 
     def result(status: str, code: int = 200, **data) -> JSONResponse:
         return JSONResponse({"status": status, **data}, status_code=code, headers={"Cache-Control": "no-store"})
-
-    def override_date(now: datetime):
-        # Before HA's 4 AM reset, the coming morning is still on this calendar date.
-        return now.date() if now.hour < 4 else now.date() + timedelta(days=1)
 
     def snapshot(write: Callable | None = None):
         if not ha.configured:

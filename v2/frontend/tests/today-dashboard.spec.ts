@@ -35,8 +35,8 @@ test("decisions, task keyboard scope, alerts and topic stories", async ({ page }
   await open(page, { status: "ok", payload: fixture });
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
   const headings = page.locator("main h2");
-  await expect(headings).toHaveCount(3);
-  for (const [i, name] of ["Alarm", "Waiting on your yes", "Briefing"].entries()) {
+  await expect(headings).toHaveCount(4);
+  for (const [i, name] of ["Alarm", "Meetings", "Waiting on your yes", "Briefing"].entries()) {
     await expect(headings.nth(i)).toHaveAccessibleName(name);
   }
   await expect(page.getByRole("region", { name: "Waiting on your yes" }).getByRole("listitem").first()).toContainText("7 days waiting");
@@ -289,7 +289,11 @@ for (const width of [1440, 390]) test(`Today and Briefing alignment at ${width}p
     const add = page.getByLabel("New task");
     const addBefore = (await add.boundingBox())!;
     expect(Math.abs(today.y - alarm.y)).toBeLessThanOrEqual(4);
-    expect(Math.abs(addBefore.y - briefing.y)).toBeLessThanOrEqual(4);
+    const meetings = (await page.getByRole("region", { name: "Meetings", exact: true }).boundingBox())!;
+    expect([meetings.x, meetings.width, meetings.height]).toEqual([alarm.x, alarm.width, alarm.height]);
+    expect(meetings.y).toBeGreaterThanOrEqual(alarm.y + alarm.height);
+    expect(meetings.y - alarm.y - alarm.height).toBe(8);
+    expect(Math.abs(briefing.y - addBefore.y - meetings.height - 8)).toBeLessThanOrEqual(4);
     expect(alarm.x).toBeGreaterThan(tasks.x + tasks.width);
     expect(briefing.x).toBeGreaterThan(tasks.x + tasks.width);
     expect(briefing.y).toBeGreaterThanOrEqual(alarm.y + alarm.height);
@@ -310,12 +314,13 @@ for (const width of [1440, 390]) test(`Today and Briefing alignment at ${width}p
   }
 });
 
-test("phone stacks Today heading, Alarm card, task list and Briefing in reading order", async ({ page }) => {
+test("phone stacks Today heading, Alarm, Meetings, task list and Briefing in reading order", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, { status: "ok", payload: fixture });
   const regions = [
     page.getByRole("heading", { name: "Today", exact: true }),
     page.getByRole("region", { name: "Alarm", exact: true }),
+    page.getByRole("region", { name: "Meetings", exact: true }),
     page.getByLabel("New task"),
     page.getByRole("region", { name: "Active tasks" }),
     page.getByRole("complementary", { name: "Briefing news" }),

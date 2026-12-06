@@ -427,3 +427,10 @@ PATCH and MCP updates preserve omitted fields. Pass both bounds when changing
 `all_day`. Assigning another meeting's external ID returns 409, missing IDs
 return 404, and invalid or unknown fields return 422 over REST. The MCP tools
 report validation and missing-ID errors through the usual tool error result.
+
+On Today, the Meetings card reads `GET /api/bar` for its read-only `tz`
+(effective IANA timezone) and `day` (local YYYY-MM-DD of the most recent
+4 AM reset, shared with the alarm override). The widget’s existing `date`
+continues to be the local calendar date. The card queries eight local days
+starting at 4 AM on `day`. Its timeline shows the first day. When timed
+meetings overlap now, the summary shows the earliest start, then lowest ID.

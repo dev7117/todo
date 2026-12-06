@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from . import ideas, tasks
+from .alarm import alarm_day
 from .db import connect
 
 
@@ -95,18 +96,19 @@ def capture(conn, body: Capture, day: str) -> dict:
     return {"kind": "task", "id": task["id"], "title": title, "today": today, "status": status, "project": display}
 
 
-def router(db_path: Path, local_date: Callable[[], str], zone: ZoneInfo) -> APIRouter:
+def router(db_path: Path, local_now: Callable[[], datetime], zone: ZoneInfo) -> APIRouter:
     api = APIRouter(prefix="/api", tags=["bar"])
 
     @api.post("/tasks/quick", status_code=201)
     def quick(body: Capture):
         with closing(connect(db_path)) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
-            return capture(conn, body, local_date())
+            return capture(conn, body, local_now().date().isoformat())
 
     @api.get("/bar")
     def bar(area: str | None = None, project_id: int | None = None, customer_id: int | None = None):
-        day = local_date()
+        now = local_now()
+        day = now.date().isoformat()
         start = datetime.combine(date.fromisoformat(day), datetime.min.time(), zone)
         scope = "WHERE :visible AND (:project IS NULL OR t.project_id = :project)"
         params = {"visible": area != "work" and customer_id is None, "project": project_id,
@@ -138,7 +140,7 @@ def router(db_path: Path, local_date: Callable[[], str], zone: ZoneInfo) -> APIR
                 WHERE p.status != 'archived' AND :visible_area
                 GROUP BY p.id ORDER BY p.title COLLATE NOCASE, p.id
             """, {"visible_area": area != "work"})]
-        return {"date": day, "updated": time_ns() // 1_000_000,
+        return {"date": day, "day": alarm_day(now).isoformat(), "tz": zone.key, "updated": time_ns() // 1_000_000,
                 "focus": {"area": area, "project_id": project_id, "customer_id": customer_id},
                 "counts": {**counts, "today": len(items), "overdue": 0, "review": 0},
                 "tasks": items, "meetings": [], "filters": {"customers": [], "projects": projects}}

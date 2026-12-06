@@ -5,11 +5,13 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 import json
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 import pytest
 
 from todo_v2 import config
+from todo_v2.alarm import override_date
 from todo_v2.app import create_app
 
 
@@ -86,6 +88,7 @@ def test_recorded_widget_contract(client):
         assert task[key] == quick[key]
 
     state, expected = bar(client), recorded("bar")
+    expected.update(tz="America/Detroit", day=expected["date"])
     assert panel(state) == panel(expected)
     assert type(state["updated"]) is int
     # JSON comparison distinguishes booleans from numbers (Python equality does not).
@@ -184,3 +187,22 @@ def test_empty_capture_has_widget_detail(client, text):
     assert response.status_code == 400
     assert response.json()["detail"] == "Type what needs doing"
     assert bar(client)["counts"]["open"] == 0
+
+
+@pytest.mark.parametrize("zone,instant,expected", [
+    ("America/Detroit", "2040-01-12T08:30:00Z", "2040-01-11"),
+    ("UTC", "2040-01-12T08:30:00Z", "2040-01-12"),
+    ("America/Detroit", "2040-01-12T08:59:00Z", "2040-01-11"),
+    ("America/Detroit", "2040-01-12T09:00:00Z", "2040-01-12"),
+    ("America/Detroit", "2040-03-11T07:59:00Z", "2040-03-10"),
+    ("America/Detroit", "2040-03-11T08:00:00Z", "2040-03-11"),
+], ids=["detroit-before-dawn", "utc-same-instant", "0359", "0400", "spring-forward-0359", "spring-forward-0400"])
+def test_bar_day_and_zone_follow_alarm_reset(tmp_path, monkeypatch, zone, instant, expected):
+    monkeypatch.setenv("TODO_V2_TZ", zone)
+    cfg = replace(config.load(), db_path=tmp_path / "bar.db")
+    now = datetime.fromisoformat(instant)
+    with TestClient(create_app(cfg, clock=lambda: now)) as client:
+        state = bar(client)
+    local = now.astimezone(ZoneInfo(zone))
+    assert (state["date"], state["day"], state["tz"]) == (local.date().isoformat(), expected, zone)
+    assert date.fromisoformat(state["day"]) + timedelta(days=1) == override_date(local)
