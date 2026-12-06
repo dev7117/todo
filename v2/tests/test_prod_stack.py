@@ -38,7 +38,8 @@ def test_stack_configuration():
     assert "TODO_V2_V1_DB" not in source
     env = yaml.safe_load(source)["services"]["todo"]["environment"].copy()
     required(env.pop("API_TOKEN"), "API_TOKEN")
-    for name in ("TODO_V2_BRIEFING_URL", "TODO_V2_GITHUB_TOKEN", "TODO_V2_GITHUB_REPOS"):
+    for name in ("TODO_V2_BRIEFING_URL", "TODO_V2_GITHUB_TOKEN", "TODO_V2_GITHUB_REPOS",
+                 "TODO_V2_HA_URL", "TODO_V2_HA_TOKEN"):
         assert env.pop(name) == "${" + name + ":-}"
     assert env == {
         "TZ": "America/Detroit", "TODO_V2_TZ": "America/Detroit", "TODO_V2_PORT": "7670",

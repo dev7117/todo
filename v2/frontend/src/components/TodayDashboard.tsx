@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useBriefing, type Digest } from "../lib/briefing";
+import AlarmCard from "./AlarmCard";
 import BriefingNews from "./BriefingNews";
 import Title from "./BriefingTitle";
 
@@ -28,6 +29,9 @@ export default function TodayDashboard({ children }: { children: ReactNode }) {
       {snapshot?.payload && <Decisions decisions={snapshot.payload.decisions} />}
       {children}
     </div>
-    <BriefingNews snapshot={snapshot} refreshFailed={refreshFailed} />
+    <div className="contents lg:block lg:min-w-0 lg:space-y-6">
+      <div className="order-first lg:order-none"><AlarmCard /></div>
+      <BriefingNews snapshot={snapshot} refreshFailed={refreshFailed} />
+    </div>
   </div>;
 }

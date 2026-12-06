@@ -21,6 +21,8 @@ services:
       TODO_V2_PORT: "7670"
       TODO_V2_DB: /data/todo-v2.db
       API_TOKEN: "${API_TOKEN:?Set the connector bearer token}"
+      TODO_V2_HA_URL: "${TODO_V2_HA_URL:-}"
+      TODO_V2_HA_TOKEN: "${TODO_V2_HA_TOKEN:-}"
       TODO_V2_BRIEFING_URL: "${TODO_V2_BRIEFING_URL:-}"
       TODO_V2_GITHUB_TOKEN: "${TODO_V2_GITHUB_TOKEN:-}"
       TODO_V2_GITHUB_REPOS: "${TODO_V2_GITHUB_REPOS:-}"

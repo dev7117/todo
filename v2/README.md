@@ -317,6 +317,13 @@ Each topic's `truncated` flag means more than six stories were available in that
 topic. The separate, optional `topics_truncated` flag means additional topics
 were omitted after the first eight. An absent flag means false.
 
+The Alarm card on Today reads the next wake alarm and helper states directly from
+Home Assistant through the Todo server. Set both `TODO_V2_HA_URL` (the HA origin)
+and `TODO_V2_HA_TOKEN` (a non-admin HA user’s token) to enable it. Changes read
+back the current states. A failed request disables the controls until a successful
+refresh. Tomorrow’s override uses the local date in `TODO_V2_TZ` and accepts
+04:00:00 through 12:00:00 inclusive.
+
 ## Production stack and cutover verification
 
 Paste `portainer-stack.yml` into the stack editor. Set `TODO_V2_IMAGE` to

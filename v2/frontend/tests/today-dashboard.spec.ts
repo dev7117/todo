@@ -31,7 +31,7 @@ async function open(page: Page, response: Response | Promise<Response>, path = "
 test("decisions, task keyboard scope, alerts and topic stories", async ({ page }) => {
   await open(page, { status: "ok", payload: fixture });
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
-  await expect(page.locator("main h2")).toHaveText(["Waiting on your yes", "Briefing"]);
+  await expect(page.locator("main h2")).toHaveText(["Waiting on your yes", "Alarm", "Briefing"]);
   await expect(page.getByRole("region", { name: "Waiting on your yes" }).getByRole("listitem").first()).toContainText("7 days waiting");
   await expect(page.getByText(/Stale edition/)).toHaveCount(0);
   await expect(page.locator("main h3")).toHaveText(["Alerts", "Field notes", "In the workshop"]);

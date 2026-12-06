@@ -1,0 +1,118 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AlarmClock } from "lucide-react";
+
+type Day = "weekday" | "weekend";
+type States = Record<"next" | "source" | "next_time" | "next_enabled" | "override" | "done_today"
+  | `${Day}_enabled` | `${Day}_time`, string>;
+type Snapshot = { status: "ok"; states: States } | { status: "loading" | "unconfigured" | "unavailable" | "write_failed" };
+const cleared = "1970-01-01 00:00:00";
+const button = "btn btn-ghost btn-sm";
+const timeField = "field field-sm min-w-0 tabular";
+
+export default function AlarmCard() {
+  const [alarm, setAlarm] = useState<Snapshot>({ status: "loading" });
+  const [busy, setBusy] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const active = useRef<AbortController>();
+  const writing = useRef(false);
+
+  const request = useCallback(async (action = "", body?: object) => {
+    if (writing.current) return;
+    active.current?.abort();
+    const controller = active.current = new AbortController();
+    writing.current = body !== undefined;
+    setBusy(true);
+    try {
+      const response = await fetch("/api/alarm" + action, {
+        signal: controller.signal, cache: "no-store", ...(body !== undefined && {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+        }),
+      });
+      const data: Snapshot = await response.json();
+      if (controller.signal.aborted) return;
+      if (data.status === "ok" && response.ok && data.states) {
+        setAlarm(data);
+        setRevision(n => n + 1);
+      } else if (data.status === "unconfigured" || data.status === "write_failed") {
+        setAlarm({ status: data.status });
+      } else {
+        setAlarm({ status: "unavailable" });
+      }
+    } catch {
+      if (!controller.signal.aborted) setAlarm({ status: body ? "write_failed" : "unavailable" });
+    } finally {
+      if (!controller.signal.aborted) {
+        writing.current = false;
+        setBusy(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const refresh = () => { void request(); };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => { active.current?.abort(); window.removeEventListener("focus", refresh); };
+  }, [request]);
+
+  const states = alarm.status === "ok" ? alarm.states : undefined;
+  const override = states && states.override !== cleared ? states.override : undefined;
+  const done = states?.done_today === "on";
+  return <section aria-labelledby="alarm-title" className="well min-w-0 p-4">
+    <header className="flex items-center justify-between gap-2">
+      <h2 id="alarm-title" className="flex items-center gap-2 text-lg font-semibold"><AlarmClock size={18} aria-hidden />Alarm</h2>
+      {done && <span className="tag">Done for today</span>}
+    </header>
+    {states ? <div className="my-3">
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <span className="text-2xl font-semibold tabular">{states.next_time === "unknown" ? "—" : states.next_time}</span>
+        <span className="text-sm text-muted">{states.source} · {states.next_enabled === "on" ? "enabled" : "disabled"}</span>
+      </div>
+      <p className="text-xs text-muted">{states.next === "unknown" ? "No next alarm scheduled." :
+        <>Scheduled <time dateTime={states.next}>{states.next.replace("T", " ")}</time></>}</p>
+    </div> : <p className="my-2 text-sm text-muted" role="status">
+      {alarm.status === "unconfigured" ? "Alarm not configured." : alarm.status === "loading" ? "Loading alarm…" :
+        alarm.status === "write_failed" ? "Couldn’t confirm the change with Home Assistant." : "Home Assistant unavailable."}
+    </p>}
+    {alarm.status !== "unconfigured" && alarm.status !== "loading" && <>
+      <fieldset key={states ? revision : "offline"} disabled={!states || busy} className="min-w-0 space-y-3 disabled:opacity-60">
+        <legend className="sr-only">Alarm controls</legend>
+        <form className="border-t border-edge pt-3" onSubmit={e => {
+          e.preventDefault();
+          const time = String(new FormData(e.currentTarget).get("time"));
+          void request("/override", { time });
+        }}>
+          <label htmlFor="alarm-override" className="text-sm font-medium">Tomorrow’s override</label>
+          {override && <p className="text-xs text-muted">Set for {override}</p>}
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <input id="alarm-override" name="time" type="time" step="1" min="04:00" max="12:00" required
+              className={timeField} defaultValue={override?.slice(11) ?? ""} />
+            <button className={button}>Set</button>
+            <button type="button" className="btn btn-quiet btn-sm" disabled={!override}
+              onClick={() => void request("/override/clear", {})}>Clear</button>
+          </div>
+        </form>
+        <div className="space-y-2 border-t border-edge pt-3">{(["weekday", "weekend"] as const).map(day => {
+          const label = day === "weekday" ? "Weekday" : "Weekend";
+          return <form key={day} className="flex flex-wrap items-center gap-2" onSubmit={e => {
+            e.preventDefault();
+            void request(`/${day}/time`, { time: String(new FormData(e.currentTarget).get("time")) });
+          }}>
+            <label className="flex min-w-20 items-center gap-2 text-sm">
+              <input type="checkbox" checked={states?.[`${day}_enabled`] === "on"} aria-label={label + " enabled"}
+                onChange={e => void request(`/${day}/enabled`, { enabled: e.target.checked })} />{label}
+            </label>
+            <input name="time" aria-label={label + " time"} type="time" step="1" required className={timeField}
+              defaultValue={states?.[`${day}_time`] ?? ""} />
+            <button className={button} aria-label={"Save " + day + " time"}>Save</button>
+          </form>;
+        })}</div>
+        <button className={button} disabled={done} onClick={() => void request("/skip-today", {})}>Skip today</button>
+      </fieldset>
+      {states ? <p className="mt-3 text-xs leading-relaxed text-muted">Once done, a later time waits until the 4 AM reset.
+        {" "}Set a past time this morning and it starts at the next quarter hour if you’re in bed.
+        {" "}Times outside 04:00–12:00 won’t ring.</p> :
+        <button className={button + " mt-3"} disabled={busy} onClick={() => void request()}>Retry</button>}
+    </>}
+  </section>;
+}
