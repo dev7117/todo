@@ -149,7 +149,7 @@ def test_all_statuses_and_history(client):
     ]
     assert all(h["timestamp"] == edited["updated_at"] for h in history[1:])
     old_status = "todo"
-    for status in ("inbox", "todo", "in_progress", "waiting", "done", "cancelled"):
+    for status in ("planning", "todo", "in_progress", "waiting", "done", "cancelled"):
         response = client.patch(path, json={"status": status})
         assert response.status_code == 200
         changed = response.json()
@@ -175,7 +175,7 @@ def test_all_statuses_and_history(client):
 
 
 @pytest.mark.parametrize("body", [
-    {"status": "open"}, {"status": "unknown"}, {"status": ""}, {"status": None},
+    {"status": "open"}, {"status": "inbox"}, {"status": "unknown"}, {"status": ""}, {"status": None},
     {"notes": None}, {"parent_id": 1.5}, {"parent_id": True}, {"parent_id": 0},
 ])
 def test_invalid_patch_is_atomic(client, body):
@@ -213,7 +213,7 @@ def test_parenting_and_cycles(client):
 
 def test_active_first_and_stable_within_groups(client):
     ids = []
-    statuses = ["done", "waiting", "cancelled", "inbox", "in_progress", "todo"]
+    statuses = ["done", "waiting", "cancelled", "planning", "in_progress", "todo"]
     for status in statuses:
         task = client.post("/api/tasks", json={"title": f"Plan a {status} errand"}).json()
         ids.append(task["id"])

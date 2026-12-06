@@ -106,7 +106,7 @@ def test_mapping_parents_blocks_today_and_history(databases):
             SELECT t.legacy_id,t.title,t.notes,t.status,p.legacy_id,parent.legacy_id,t.today_on,
                    t.created_at,t.updated_at,t.completed_at FROM tasks t JOIN projects p ON p.id=t.project_id
             LEFT JOIN tasks parent ON parent.id=t.parent_id ORDER BY t.legacy_id
-        """) == [(10,"Child chore","Child notes","inbox",10,20,None,"2026-01-01","2026-02-02",None),
+        """) == [(10,"Child chore","Child notes","todo",10,20,None,"2026-01-01","2026-02-02",None),
                  (20,"Parent chore","Parent notes","waiting",10,None,None,"2026-01-01","2026-02-02","2026-01-03")]
         assert rows(conn, "SELECT legacy_id FROM tasks ORDER BY legacy_id") == [(10,), (20,)]
         assert rows(conn, """
@@ -152,16 +152,16 @@ def test_idempotent_apply_and_delta(databases, capsys):
     with closing(sqlite3.connect(dest)) as conn:
         assert list(conn.iterdump()) == before
     with closing(sqlite3.connect(source)) as conn, conn:
-        conn.execute("INSERT INTO tasks (title,status,area,project_id,parent_id) VALUES ('Delta chore','todo','personal',10,20)")
+        conn.execute("INSERT INTO tasks (title,status,area,project_id,parent_id) VALUES ('Delta chore','inbox','personal',10,20)")
         conn.execute("INSERT INTO blocks (task_id,position,body) VALUES (22,5.5,'Later note'),(10,1.5,'Middle note')")
     # Conversion is sticky even if a later invocation omits --to-idea.
     cli.main(["--from", str(source), "--apply", "--skip", "21"])
     assert "Imported 3: projects=0, tasks=1, ideas=0, blocks=2" in capsys.readouterr().out
     with closing(sqlite3.connect(dest)) as conn:
         assert rows(conn, """
-            SELECT p.legacy_id, parent.legacy_id FROM tasks child JOIN projects p ON p.id=child.project_id
+            SELECT p.legacy_id, parent.legacy_id, child.status FROM tasks child JOIN projects p ON p.id=child.project_id
             JOIN tasks parent ON parent.id=child.parent_id WHERE child.title='Delta chore'
-        """) == [(10,20)]
+        """) == [(10,20,"todo")]
         assert rows(conn, "SELECT i.title FROM ideas i JOIN blocks b ON b.idea_id=i.id WHERE b.body='Later note'") == [
             ("Sketch chore",)]
         assert rows(conn, """
@@ -325,10 +325,11 @@ def test_unknown_idea_status_names_source_id(databases, capsys, mode):
     assert "Unknown v1 idea status 'unexpected' for idea #22" in capsys.readouterr().err
 
 
-def test_refusal_precedes_migration_of_populated_destination(databases, capsys):
+@pytest.mark.parametrize("version", [6, 7])
+def test_refusal_precedes_migration_of_populated_destination(databases, capsys, version):
     source, dest = databases
     with closing(sqlite3.connect(dest)) as conn:
-        for migration in migrate.discover()[:6]:
+        for migration in migrate.discover()[:version]:
             migrate._apply(conn, migration)
         conn.execute("INSERT INTO tasks (title,created_at,updated_at) VALUES ('Local chore','first','last')")
         conn.commit()
@@ -336,7 +337,7 @@ def test_refusal_precedes_migration_of_populated_destination(databases, capsys):
         invoke(source, "--apply")
     assert "--allow-existing" in capsys.readouterr().err
     with closing(sqlite3.connect(dest)) as conn:
-        assert migrate.schema_version(conn) == 6
+        assert migrate.schema_version(conn) == version
         assert rows(conn, "SELECT count(*) FROM tasks") == [(1,)]
     assert not list(dest.parent.glob("*.bak"))
 
