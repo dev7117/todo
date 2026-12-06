@@ -131,6 +131,7 @@ def test_write_and_readback(client, fake, path, body, service, entity, fields):
     assert fake.calls[0] == ("POST", "/api/services/" + service, {"entity_id": alarm.STATES[entity], **fields})
     assert sorted(fake.calls[1:]) == sorted(("GET", "/api/states/" + key, None) for key in SAMPLE)
     assert result.json()["states"][entity] == SAMPLE[alarm.STATES[entity]]
+    assert result.json()["next_day"] == "tomorrow"
     assert result.headers["cache-control"] == "no-store"
     assert ORIGIN not in result.text and TOKEN not in result.text
 
@@ -149,6 +150,20 @@ def test_override_uses_local_4am_boundary(configured, fake, monkeypatch, hour, m
     assert fake.calls[0][2]["datetime"] == expected_date + " 06:45:00"
 
 
+@pytest.mark.parametrize("hour,minute,next_date,expected", [
+    (1, 0, "2026-12-08", "today"), (3, 59, "2026-12-09", "other"),
+    (4, 0, "2026-12-08", "today"), (4, 0, "2026-12-09", "tomorrow"),
+    (20, 0, "2026-12-14", "other"),
+])
+def test_next_day_uses_local_4am_boundary(configured, fake, monkeypatch, hour, minute, next_date, expected):
+    zone = ZoneInfo("America/Los_Angeles")
+    monkeypatch.setenv("TODO_V2_TZ", zone.key)
+    instant = datetime(2026, 12, 8, hour, minute, tzinfo=zone).astimezone(timezone.utc)
+    fake.states[alarm.STATES["next"]] = f"{next_date}T06:45:00-08:00"
+    client = TestClient(create_app(clock=lambda: instant))
+    assert client.get("/api/alarm").json()["next_day"] == expected
+
+
 @pytest.mark.parametrize("failure,route,status", [
     ("GET", "", "unavailable"), ("GET", "/skip-today", "unavailable"), ("POST", "/skip-today", "write_failed"),
 ])
@@ -163,7 +178,9 @@ def test_failure_after_good_read(client, fake, failure, route, status, caplog):
 
 def test_unknown_next_and_invalid_state(client, fake):
     fake.states["sensor.wake_alarm_next"] = "unknown"
-    assert client.get("/api/alarm").json()["states"]["next"] == "unknown"
+    snapshot = client.get("/api/alarm").json()
+    assert snapshot["states"]["next"] == "unknown"
+    assert snapshot["next_day"] is None
     fake.states["sensor.wake_alarm_next_source"] = TOKEN
     assert client.get("/api/alarm").json() == {"status": "unavailable"}
 

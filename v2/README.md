@@ -324,6 +324,7 @@ back the current states. A failed request disables the controls until a successf
 refresh. The override accepts 04:00 to 11:59, including 11:59:59. “Tomorrow”
 follows the 4 AM day boundary in `TODO_V2_TZ`. Before 4 AM it means the coming
 morning on the current calendar date. From 4 AM onward it means the next date.
+Successful alarm snapshots include read-only `next_day`: `today` for the sensor’s wall date on this local calendar date (including before 4 AM), `tomorrow` for the override target, `other` for another date, or null when unscheduled.
 
 ## Production stack and cutover verification
 

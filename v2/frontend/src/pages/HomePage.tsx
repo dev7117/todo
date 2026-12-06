@@ -98,13 +98,13 @@ export default function HomePage({ today = false, taskId, onFilter }: { today?: 
     <TaskRow key={task.id} task={task} tasks={tasks} projects={projects} depth={depth} initiallyOpen={!!taskId} onChange={update} onAdd={append} />
   ));
 
+  const quickAdd = !taskId && <form className="mb-6 flex gap-2" onSubmit={add}>
+    <input ref={addInput} className="field min-w-0 flex-1" aria-label="New task" placeholder={today ? "Add a task for today…" : "Add a task…"}
+      required value={title} disabled={busy || loading || !!loadError} onChange={(event) => setTitle(event.target.value)} />
+    <button className="btn btn-primary" disabled={busy || loading || !!loadError || !title.trim()}>Add</button>
+  </form>;
   const content = (
     <>
-      {!taskId && <form className="mb-6 flex gap-2" onSubmit={add}>
-        <input ref={addInput} className="field min-w-0 flex-1" aria-label="New task" placeholder={today ? "Add a task for today…" : "Add a task…"}
-          required value={title} disabled={busy || loading || !!loadError} onChange={(event) => setTitle(event.target.value)} />
-        <button className="btn btn-primary" disabled={busy || loading || !!loadError || !title.trim()}>Add</button>
-      </form>}
       {today && onFilter && <div role="group" aria-label="Today filters" className="filter-toolbar mb-3">
         <select aria-label="Filter by status" className="field field-sm min-w-0" value={status ?? ""} onChange={(e) => filter("status", e.target.value)}>
           <option value="">All statuses</option>
@@ -145,7 +145,7 @@ export default function HomePage({ today = false, taskId, onFilter }: { today?: 
       </header>;
   return (
     <div className="anim-fade">
-      {today ? <TodayDashboard heading={heading}>{content}</TodayDashboard> : <>{heading}{content}</>}
+      {today ? <TodayDashboard heading={heading} quickAdd={quickAdd}>{content}</TodayDashboard> : <>{heading}{quickAdd}{content}</>}
     </div>
   );
 }

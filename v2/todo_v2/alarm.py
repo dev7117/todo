@@ -125,6 +125,10 @@ def router(ha: HomeAssistant, local_now: Callable[[], datetime]) -> APIRouter:
     def result(status: str, code: int = 200, **data) -> JSONResponse:
         return JSONResponse({"status": status, **data}, status_code=code, headers={"Cache-Control": "no-store"})
 
+    def override_date(now: datetime):
+        # Before HA's 4 AM reset, the coming morning is still on this calendar date.
+        return now.date() if now.hour < 4 else now.date() + timedelta(days=1)
+
     def snapshot(write: Callable | None = None):
         if not ha.configured:
             return result("unconfigured", 503 if write else 200)
@@ -140,7 +144,15 @@ def router(ha: HomeAssistant, local_now: Callable[[], datetime]) -> APIRouter:
         except Exception:
             # Transport errors can contain the configured origin or response body.
             return result("unavailable", 503)
-        return result("ok", states=values)
+        now = local_now()
+        day = values["next"][:10]
+        if day == now.date().isoformat():
+            next_day = "today"
+        elif day == override_date(now).isoformat():
+            next_day = "tomorrow"
+        else:
+            next_day = None if day == "unknown" else "other"
+        return result("ok", states=values, next_day=next_day)
 
     @api.get("")
     def get_alarm():
@@ -151,9 +163,7 @@ def router(ha: HomeAssistant, local_now: Callable[[], datetime]) -> APIRouter:
         at = canonical_time(body.time)
         if not "04:00:00" <= at < "12:00:00":
             raise HTTPException(422, "Choose a time from 04:00 through 11:59.")
-        now = local_now()
-        # Before HA’s 4 AM reset, the coming morning is still on this calendar date.
-        tomorrow = now.date() if now.hour < 4 else now.date() + timedelta(days=1)
+        tomorrow = override_date(local_now())
         return snapshot(lambda: ha.write(OVERRIDE, SET, datetime=f"{tomorrow} {at}"))
 
     @api.post("/override/clear")

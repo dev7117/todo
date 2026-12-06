@@ -22,7 +22,7 @@ async function open(page: Page, response: Response | Promise<Response>, path = "
     const tasks = ["Pack supplies", "Check proofs", "Later"].map((title, i) =>
       ({ id: i + 1, title, status: "todo", notes: "", is_today: i < 2, project_id: null, parent_id: null }));
     const json = path === "/api/briefing/morning" ? await response : path === "/api/tasks" ? tasks
-      : path === "/api/alarm" ? { status: "ok", states: normalAlarm }
+      : path === "/api/alarm" ? { status: "ok", states: normalAlarm, next_day: "tomorrow" }
       : path === "/api/agent-work" ? { waiting_on_dev: [] } : [];
     return route.fulfill({ json });
   });
@@ -34,7 +34,11 @@ async function open(page: Page, response: Response | Promise<Response>, path = "
 test("decisions, task keyboard scope, alerts and topic stories", async ({ page }) => {
   await open(page, { status: "ok", payload: fixture });
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
-  await expect(page.locator("main h2")).toHaveText(["Alarm", "Waiting on your yes", "Briefing"]);
+  const headings = page.locator("main h2");
+  await expect(headings).toHaveCount(3);
+  for (const [i, name] of ["Alarm", "Waiting on your yes", "Briefing"].entries()) {
+    await expect(headings.nth(i)).toHaveAccessibleName(name);
+  }
   await expect(page.getByRole("region", { name: "Waiting on your yes" }).getByRole("listitem").first()).toContainText("7 days waiting");
   await expect(page.getByText(/Stale edition/)).toHaveCount(0);
   await expect(page.locator("main h3")).toHaveText(["Alerts", "Field notes", "In the workshop"]);
@@ -280,12 +284,25 @@ for (const width of [1440, 390]) test(`Today and Briefing alignment at ${width}p
   const briefing = (await page.getByRole("heading", { name: "Briefing", exact: true }).boundingBox())!;
   const tasks = (await page.getByRole("region", { name: "Active tasks" }).boundingBox())!;
   if (width === 1440) {
-    const alarm = (await page.getByRole("region", { name: "Alarm", exact: true }).boundingBox())!;
-    const alerts = (await page.getByRole("heading", { name: "Alerts", exact: true }).boundingBox())!;
-    expect(Math.abs(today.y - briefing.y)).toBeLessThan(2);
+    const card = page.getByRole("region", { name: "Alarm", exact: true });
+    const alarm = (await card.boundingBox())!;
+    const add = page.getByLabel("New task");
+    const addBefore = (await add.boundingBox())!;
+    expect(Math.abs(today.y - alarm.y)).toBeLessThanOrEqual(4);
+    expect(Math.abs(addBefore.y - briefing.y)).toBeLessThanOrEqual(4);
     expect(alarm.x).toBeGreaterThan(tasks.x + tasks.width);
-    expect(alarm.y).toBeGreaterThanOrEqual(briefing.y + briefing.height);
-    expect(alerts.y).toBeGreaterThanOrEqual(alarm.y + alarm.height);
+    expect(briefing.x).toBeGreaterThan(tasks.x + tasks.width);
+    expect(briefing.y).toBeGreaterThanOrEqual(alarm.y + alarm.height);
+    const alerts = (await page.getByRole("heading", { name: "Alerts", exact: true }).boundingBox())!;
+    expect(alerts.y).toBeGreaterThanOrEqual(briefing.y + briefing.height);
+    await card.getByRole("button", { expanded: false }).click();
+    const expanded = (await card.boundingBox())!;
+    const news = (await page.getByRole("complementary", { name: "Briefing news" }).boundingBox())!;
+    expect(expanded.height).toBeGreaterThan(alarm.height);
+    expect(news.y).toBeGreaterThanOrEqual(expanded.y + expanded.height);
+    expect(Math.min(expanded.x, news.x)).toBeGreaterThan(Math.max(tasks.x + tasks.width, addBefore.x + addBefore.width));
+    expect(await add.boundingBox()).toEqual(addBefore);
+    expect(await page.getByRole("region", { name: "Active tasks" }).boundingBox()).toEqual(tasks);
   } else {
     expect(today.y).toBeLessThan(tasks.y);
     expect(briefing.y).toBeGreaterThan(tasks.y + tasks.height);
@@ -299,6 +316,7 @@ test("phone stacks Today heading, Alarm card, task list and Briefing in reading 
   const regions = [
     page.getByRole("heading", { name: "Today", exact: true }),
     page.getByRole("region", { name: "Alarm", exact: true }),
+    page.getByLabel("New task"),
     page.getByRole("region", { name: "Active tasks" }),
     page.getByRole("complementary", { name: "Briefing news" }),
   ];
