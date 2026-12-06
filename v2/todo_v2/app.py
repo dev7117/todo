@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from mcp.server.streamable_http_manager import StreamableHTTPASGIApp
 from starlette.routing import Route
 
-from . import roster
+from . import alarm, roster
 from .db import connect
 
 from . import __version__, bar, config, from_v1, tasks, migrate, projects, ideas, blocks, search
@@ -31,8 +31,11 @@ def create_app(cfg: config.Config | None = None, *, agent_work: AgentWork | None
     zone = ZoneInfo(cfg.timezone)
     clock = clock or (lambda: datetime.now(timezone.utc))
 
+    def local_now() -> datetime:
+        return clock().astimezone(zone)
+
     def local_date() -> str:
-        return clock().astimezone(zone).date().isoformat()
+        return local_now().date().isoformat()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -87,6 +90,7 @@ def create_app(cfg: config.Config | None = None, *, agent_work: AgentWork | None
         agents.refresh()
         return agent_work_payload()
 
+    app.include_router(alarm.router(alarm.HomeAssistant(cfg.ha_url, cfg.ha_token), local_now))
     app.include_router(bar.router(cfg.db_path, local_date, zone))
     app.include_router(briefing.router())
     app.include_router(tasks.router(cfg.db_path, local_date))

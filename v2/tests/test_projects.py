@@ -173,6 +173,8 @@ def test_only_ui_rest_can_complete_projects(cfg):
     api_paths = {route.path for route in routes if route.path.startswith("/api/")}
     assert api_paths == {"/api/bar", "/api/tasks/quick", "/api/search", "/api/tasks/today", "/api/tasks", "/api/tasks/{task_id}", "/api/tasks/{task_id}/complete",
                          "/api/tasks/{task_id}/reopen", "/api/tasks/{task_id}/history", "/api/from-v1",
+                         "/api/alarm", "/api/alarm/override", "/api/alarm/override/clear",
+                         "/api/alarm/skip-today", "/api/alarm/{day}/time", "/api/alarm/{day}/enabled",
                          "/api/projects", "/api/projects/{project_id}",
                          "/api/ideas", "/api/ideas/{idea_id}",
                          "/api/tasks/{task_id}/blocks", "/api/ideas/{idea_id}/blocks",
