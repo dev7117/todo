@@ -14,7 +14,7 @@ test.use({ timezoneId: "Pacific/Kiritimati" });
 const day = "2040-01-12";
 const now = day + "T14:30:00Z"; // 9:30 AM in Detroit.
 function event(id: number, title: string, start_at: string, end_at: string, all_day = false): Meeting {
-  return { id, title, start_at, end_at, all_day };
+  return { id, title, start_at, end_at, all_day, hidden: false };
 }
 const allDay = event(1, "Paper fair", day, "2040-01-13", true);
 const sprint = event(2, "Sprint planning", day + "T14:00Z", day + "T15:30Z");
@@ -25,9 +25,20 @@ async function open(page: Page, rows: Meeting[], options: {
   clock?: string; day?: string; tz?: string; failure?: boolean; pending?: Promise<void>;
 } = {}) {
   const requests: URL[] = [];
+  rows = rows.map(row => ({ ...row }));
+  const patches: { id: number; hidden: boolean }[] = [];
   await page.clock.setFixedTime(new Date(options.clock ?? now));
   await page.route("**/api/**", async route => {
     const url = new URL(route.request().url());
+    if (route.request().method() === "PATCH" && url.pathname.startsWith("/api/meetings/")) {
+      const id = Number(url.pathname.split("/").pop());
+      const body = route.request().postDataJSON();
+      expect(Object.keys(body)).toEqual(["hidden"]);
+      patches.push({ id, hidden: body.hidden });
+      const row = rows.find(row => row.id === id)!;
+      row.hidden = body.hidden;
+      return route.fulfill({ json: row });
+    }
     if (url.pathname === "/api/meetings") {
       requests.push(url);
       await options.pending;
@@ -39,10 +50,10 @@ async function open(page: Page, rows: Meeting[], options: {
       : url.pathname === "/api/agent-work" ? { waiting_on_dev: [] } : [];
     return route.fulfill({ json });
   });
-  await page.route("**/health", route => route.fulfill({ json: { version: "test", schema_version: 10 } }));
+  await page.route("**/health", route => route.fulfill({ json: { version: "test", schema_version: 11 } }));
   await page.goto(new URL("today", server.resolvedUrls!.local[0]).href);
   const card = page.getByRole("region", { name: "Meetings", exact: true });
-  return { card, header: card.getByRole("button"), requests };
+  return { card, header: card.getByRole("button", { name: /^Meetings/ }), requests, patches };
 }
 
 const cases: [string, Meeting[], string][] = [
@@ -111,7 +122,7 @@ test("timeline packs overlaps to scale, marks now and lists all-day dates", asyn
     event(13, "Later fair", "2040-01-13", "2040-01-14", true),
   ]);
   await header.click();
-  await expect(card.getByRole("group", { name: "All-day meetings" }).getByRole("listitem")).toHaveText(["Workshop week", "Paper fair"]);
+  await expect(card.getByRole("group", { name: "All-day meetings" }).getByRole("listitem")).toHaveText(["Workshop weekHide", "Paper fairHide"]);
   const grid = card.getByRole("group", { name: "Today's timeline" });
   const area = await box(grid);
   const step = area.height / 12;
@@ -186,4 +197,156 @@ test("at 3:30 AM a pre-reset start is today and a 4 AM start is tomorrow", async
   ] }));
   await page.reload();
   await expect(header).toHaveAccessibleName("Meetings Tomorrow 4:00 AM · Design review");
+});
+
+const navigationCases = [
+  { name: "month boundary", day: "2040-01-31", clock: "2040-01-31T14:30Z",
+    windows: [["2040-01-30T09:00:00.000Z", "2040-01-31T09:00:00.000Z"],
+      ["2040-01-31T09:00:00.000Z", "2040-02-01T09:00:00.000Z"], ["2040-02-01T09:00:00.000Z", "2040-02-02T09:00:00.000Z"]] },
+  { name: "3:30 AM after spring DST uses previous server date", day: "2040-03-10", clock: "2040-03-11T07:30Z",
+    windows: [["2040-03-09T09:00:00.000Z", "2040-03-10T09:00:00.000Z"],
+      ["2040-03-10T09:00:00.000Z", "2040-03-11T08:00:00.000Z"], ["2040-03-11T08:00:00.000Z", "2040-03-12T08:00:00.000Z"]] },
+  { name: "fall DST has a 25-hour day", day: "2040-11-03", clock: "2040-11-03T14:30Z",
+    windows: [["2040-11-02T08:00:00.000Z", "2040-11-03T08:00:00.000Z"],
+      ["2040-11-03T08:00:00.000Z", "2040-11-04T09:00:00.000Z"], ["2040-11-04T09:00:00.000Z", "2040-11-05T09:00:00.000Z"]] },
+];
+for (const scenario of navigationCases) {
+  test(`day navigation Z windows · ${scenario.name}`, async ({ page }) => {
+    const { card, header, requests } = await open(page, [], scenario);
+    await header.click();
+    const today = card.getByRole("button", { name: "Today", exact: true });
+    const nav = card.getByRole("group", { name: "Meeting day navigation" });
+    async function windowIs(index: number) {
+      await expect.poll(() => requests.at(-1)?.searchParams.get("end")).toBe(scenario.windows[index][1]);
+      const query = requests.at(-1)!;
+      expect(Object.fromEntries(query.searchParams)).toEqual({ start: scenario.windows[index][0], end: scenario.windows[index][1] });
+      expect(query.search).not.toMatch(/\+|%2b/i);
+    }
+    await expect(today).toBeDisabled();
+    await windowIs(1);
+    await card.getByRole("button", { name: "Previous day" }).click();
+    await expect(nav.getByText("Yesterday", { exact: true })).toBeVisible();
+    await expect(today).toBeEnabled();
+    await windowIs(0);
+    await card.getByRole("button", { name: "Next day" }).click();
+    await windowIs(1);
+    await card.getByRole("button", { name: "Next day" }).click();
+    await expect(nav.getByText("Tomorrow", { exact: true })).toBeVisible();
+    await windowIs(2);
+    await today.click();
+    await expect(today).toBeDisabled();
+    await windowIs(1);
+  });
+}
+
+test("viewed day survives collapse; reload resets day; summary and shortcuts stay independent without storage", async ({ page }) => {
+  const later = event(5, "Team lunch", "2040-01-14T17:00Z", "2040-01-14T18:00Z");
+  const { card, header } = await open(page, [sprint, review, later]);
+  await expect(header).toContainText("Now · Sprint planning");
+  const storage = () => page.evaluate(() => [JSON.stringify(localStorage), JSON.stringify(sessionStorage), location.href]);
+  const before = await storage();
+  await header.click();
+  await expect(card.getByRole("img", { name: "Current time" })).toBeVisible();
+  const next = card.getByRole("button", { name: "Next day" });
+  await next.click();
+  await next.press("Enter");
+  await expect(card.getByRole("group", { name: "Meeting day navigation" })).toContainText("Sat, Jan 14");
+  await expect(card.getByText("Team lunch", { exact: true })).toBeVisible();
+  await expect(card.getByRole("img", { name: "Current time" })).toHaveCount(0);
+  await expect(card.getByText("Sprint planning", { exact: true })).toHaveCount(0);
+  await header.click();
+  await expect(header).toContainText("Now · Sprint planning");
+  await header.click();
+  await expect(card.getByText("Team lunch", { exact: true })).toBeVisible();
+  await next.press("c");
+  await expect(page.getByLabel("New task")).toBeFocused();
+  expect(await storage()).toEqual(before);
+  await card.getByRole("button", { name: "Today", exact: true }).click();
+  await expect(card.getByRole("img", { name: "Current time" })).toBeVisible();
+  await next.click();
+  await page.reload();
+  await header.click();
+  await expect(card.getByRole("button", { name: "Today", exact: true })).toBeDisabled();
+});
+
+for (const width of [1440, 390]) {
+  test(`hide timed and all-day, count, unhide and ephemeral toggle · ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const otherHidden = { ...event(8, "Later workshop", "2040-01-14T14:00Z", "2040-01-14T15:00Z"), hidden: true };
+    const { card, header, patches } = await open(page, [allDay, sprint, review, otherHidden]);
+    await expect(header).toContainText("Now · Sprint planning");
+    const storage = () => page.evaluate(() => [JSON.stringify(localStorage), JSON.stringify(sessionStorage), location.href]);
+    const before = await storage();
+    await header.click();
+    await expect(card.getByText(/\d hidden/)).toHaveCount(0);
+    await card.getByRole("button", { name: "Hide Sprint planning", exact: true }).click();
+    await expect(card.getByText("1 hidden", { exact: true })).toBeVisible();
+    await expect(card.getByTitle("Sprint planning · 9:00 AM – 10:30 AM")).toHaveCount(0);
+    await header.click();
+    await expect(header).toHaveAccessibleName("Meetings 10:00 AM · Design review");
+    await header.click();
+    await card.getByRole("button", { name: "Hide Paper fair", exact: true }).click();
+    await expect(card.getByText("2 hidden", { exact: true })).toBeVisible();
+    await expect(card.getByRole("group", { name: "All-day meetings" })).toHaveCount(0);
+    const list = card.getByRole("list", { name: "Hidden meetings", includeHidden: true });
+    await expect(list).toBeHidden();
+    await card.getByRole("button", { name: "Show", exact: true }).click();
+    await expect(list).toBeVisible();
+    await expect(list).toContainText("All day");
+    await expect(list).toContainText("9:00 AM – 10:30 AM");
+    await expect(list).not.toContainText("Later workshop");
+    await card.getByRole("button", { name: "Unhide Sprint planning", exact: true }).click();
+    await expect(card.getByTitle("Sprint planning · 9:00 AM – 10:30 AM")).toBeVisible();
+    await header.click();
+    await expect(header).toContainText("Now · Sprint planning");
+    await header.click();
+    await card.getByRole("button", { name: "Unhide Paper fair", exact: true }).click();
+    await expect(card.getByRole("group", { name: "All-day meetings" })).toContainText("Paper fair");
+    expect(patches).toEqual([{ id: 2, hidden: true }, { id: 1, hidden: true }, { id: 2, hidden: false }, { id: 1, hidden: false }]);
+    await card.getByRole("button", { name: "Hide Paper fair", exact: true }).click();
+    await expect(list).toBeVisible();
+    await card.getByRole("button", { name: "Hide", exact: true }).click();
+    await expect(list).toBeHidden();
+    await card.getByRole("button", { name: "Show", exact: true }).click();
+    expect(await storage()).toEqual(before);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.reload();
+    await header.click();
+    await expect(card.getByText("1 hidden", { exact: true })).toBeVisible();
+    await expect(list).toBeHidden();
+  });
+}
+
+test("failed hide and unhide keep meetings intact with calm retry text", async ({ page }) => {
+  const { card, header } = await open(page, [sprint, { ...allDay, hidden: true }]);
+  await page.route("**/api/meetings/*", route => route.fulfill({ status: 503, json: { detail: "fixture raw failure" } }));
+  await header.click();
+  await card.getByRole("button", { name: "Hide Sprint planning", exact: true }).click();
+  await expect(card.getByRole("status")).toHaveText("Couldn't update this meeting. Please try again.");
+  await expect(card.getByTitle("Sprint planning · 9:00 AM – 10:30 AM")).toBeVisible();
+  await card.getByRole("button", { name: "Show", exact: true }).click();
+  await card.getByRole("button", { name: "Unhide Paper fair", exact: true }).click();
+  await expect(card.getByText("1 hidden", { exact: true })).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("fixture raw failure");
+});
+
+test("viewed-day all-day strip and hidden list exclude other calendar days", async ({ page }) => {
+  const tomorrow = event(9, "Paper workshop", "2040-01-13", "2040-01-14", true);
+  const hiddenToday = { ...sprint, hidden: true };
+  const hiddenTomorrow = { ...event(10, "Team lunch", "2040-01-13T17:00Z", "2040-01-13T18:00Z"), hidden: true };
+  const { card, header } = await open(page, [allDay, hiddenToday, tomorrow, hiddenTomorrow]);
+  await header.click();
+  const strip = card.getByRole("group", { name: "All-day meetings" });
+  await expect(strip).toContainText("Paper fair");
+  await card.getByRole("button", { name: "Next day" }).click();
+  await expect(strip).toContainText("Paper workshop");
+  await expect(strip).not.toContainText("Paper fair");
+  await expect(card.getByText("1 hidden", { exact: true })).toBeVisible();
+  await card.getByRole("button", { name: "Show", exact: true }).click();
+  const hidden = card.getByRole("list", { name: "Hidden meetings" });
+  await expect(hidden).toContainText("Team lunch");
+  await expect(hidden).not.toContainText("Sprint planning");
+  await card.getByRole("button", { name: "Today", exact: true }).click();
+  await expect(hidden).toContainText("Sprint planning");
+  await expect(hidden).not.toContainText("Team lunch");
 });

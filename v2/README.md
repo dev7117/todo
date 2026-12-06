@@ -423,11 +423,11 @@ Optional `location` (up to 200 characters), `notes` (up to 4000 characters) and
 `external_id` replaces the meeting's fields, keeping its ID and creation time.
 Omitted optional fields take their defaults on replacement. An omitted or null
 external ID always creates a new row. Identical writes preserve `updated_at`.
-REST POST and MCP `create_meeting` accept the full listed meeting. Its `id`,
+REST POST and MCP `create_meeting` accept the listed meeting fields except `hidden`. Its `id`,
 `created_at` and `updated_at` are server-managed and ignored on submission.
 Only `external_id` identifies a row for replacement.
 
-PATCH and MCP updates preserve omitted fields. Pass both bounds when changing
+Detail PATCH and MCP updates preserve omitted fields. Pass both bounds when changing
 `all_day`. Assigning another meeting's external ID returns 409, missing IDs
 return 404, and invalid or unknown fields return 422 over REST. The MCP tools
 report validation and missing-ID errors through the usual tool error result.
@@ -436,5 +436,29 @@ On Today, the Meetings card reads `GET /api/bar` for its read-only `tz`
 (effective IANA timezone) and `day` (local YYYY-MM-DD of the most recent
 4 AM reset, shared with the alarm override). The widget’s existing `date`
 continues to be the local calendar date. The card queries eight local days
-starting at 4 AM on `day`. Its timeline shows the first day. When timed
+starting at 4 AM on `day`. Its collapsed summary always uses that window, independently of the viewed day. When timed
 meetings overlap now, the summary shows the earliest start, then lowest ID.
+
+
+### Meeting navigation and visibility
+
+Migration `0011_meeting_hidden.sql` adds `hidden INTEGER NOT NULL DEFAULT 0`
+with a boolean CHECK. Existing meetings remain visible. Listings include hidden
+meetings with a boolean flag; only the UI filters them from the next-meeting
+summary, timed blocks and all-day strip.
+
+`PATCH /api/meetings/{id}` accepts a strict `{ "hidden": true }` or
+`{ "hidden": false }` body and returns the meeting (404 for an unknown ID).
+The visibility variant rejects extra fields and non-booleans. Existing detail
+PATCH remains available as a separate body variant; mixing detail fields and
+`hidden` is rejected. It follows the same REST access rules as other writes.
+POST and MCP create/update inputs reject `hidden`; external-ID replacement
+and detail edits leave it untouched. There is no MCP visibility tool.
+
+The expanded header offers Previous day, Next day and Today. Each viewed window
+is `[day 04:00, next day 04:00)` in `/api/bar`'s `tz`, starting from its `day`
+plus a calendar-day offset. Each boundary is converted independently to UTC
+and queried with `Z` timestamps, including across DST. Today is disabled at
+offset zero; the now line appears only there. The hidden count and Show list
+belong to the viewed day, and Unhide restores the meeting. Day and toggle state
+live only in the component: collapse preserves the day, and reload resets it.

@@ -356,7 +356,7 @@ def test_meeting_tools_round_trip(client):
     updated = call(client, "update_meeting", **key, location="Studio", notes=None)
     assert updated["location"] == "Studio" and updated["notes"] is None and updated["external_id"] == "null"
     assert client.get("/api/meetings", params=bounds).json() == [updated]
-    replay = call(client, "create_meeting", **listed)
+    replay = call(client, "create_meeting", **{k: v for k, v in listed.items() if k != "hidden"})
     assert replay["created"] is False
     assert replay["meeting"] == {**listed, "updated_at": replay["meeting"]["updated_at"]}
     assert call(client, "list_meetings", **bounds) == [replay["meeting"]]
@@ -371,3 +371,26 @@ def test_meeting_tools_round_trip(client):
     copies = [call(client, "create_meeting", **body) for _ in range(2)]
     assert all(copy["created"] for copy in copies)
     assert copies[0]["meeting"]["id"] != copies[1]["meeting"]["id"]
+
+
+def test_meeting_hidden_is_read_only_and_survives_sync(client):
+    body = {"title": "Design review", "start_at": "2040-01-10T15:00Z", "end_at": "2040-01-10T16:00Z",
+            "external_id": "paper-review"}
+    row = call(client, "create_meeting", **body)["meeting"]
+    assert row["hidden"] is False
+    hidden = client.patch(f"/api/meetings/{row['id']}", json={"hidden": True}).json()
+    bounds = {"start": body["start_at"], "end": body["end_at"]}
+    assert call(client, "list_meetings", **bounds) == [hidden]
+    upsert = call(client, "create_meeting", **{**body, "title": "Sprint planning"})
+    assert upsert["created"] is False and upsert["meeting"]["hidden"] is True
+    updated = call(client, "update_meeting", meeting_id=row["id"], notes="Paper samples")
+    assert updated["hidden"] is True
+    for value in (True, False):
+        assert "Unknown arguments" in tool_error(client, "create_meeting", **body, hidden=value)
+        assert "Unknown arguments" in tool_error(client, "update_meeting", meeting_id=row["id"], hidden=value)
+    assert call(client, "list_meetings", **bounds) == [updated]
+    assert client.get("/api/meetings", params=bounds).json() == [updated]
+    tools = {t["name"]: t["inputSchema"] for t in rpc(client, "tools/list").json()["result"]["tools"]}
+    for name in ("create_meeting", "update_meeting"):
+        assert "hidden" not in tools[name]["properties"]
+    assert not any("hide" in name for name in tools)
