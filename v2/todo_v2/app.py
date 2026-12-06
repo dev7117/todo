@@ -92,6 +92,7 @@ def create_app(cfg: config.Config | None = None, *, agent_work: AgentWork | None
 
     app.include_router(alarm.router(alarm.HomeAssistant(cfg.ha_url, cfg.ha_token), local_now))
     app.include_router(bar.router(cfg.db_path, local_date, zone))
+    app.include_router(briefing.router())
     app.include_router(tasks.router(cfg.db_path, local_date))
     app.include_router(search.router(cfg.db_path))
     app.include_router(projects.router(cfg.db_path, local_date))

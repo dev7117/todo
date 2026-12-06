@@ -138,14 +138,14 @@ export default function HomePage({ today = false, taskId, onFilter }: { today?: 
       {!today && !taskId && <FromV1 />}
     </>
   );
-  return (
-    <div className="anim-fade">
-      <header className={board ? "mb-4" : "mb-8"}>
+  const heading = <header className={board ? "mb-4" : "mb-8"}>
         <h1 className="page-title">{taskId ? "Task" : today ? "Today" : "Tasks"}</h1>
         {!board && <p className="mt-1 text-muted">{taskId ? "Details, notes, and every change." : "A little focus for the day ahead."}</p>}
         {!taskId && <ShortcutHint />}
-      </header>
-      {today ? <TodayDashboard>{content}</TodayDashboard> : content}
+      </header>;
+  return (
+    <div className="anim-fade">
+      {today ? <TodayDashboard heading={heading}>{content}</TodayDashboard> : <>{heading}{content}</>}
     </div>
   );
 }

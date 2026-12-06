@@ -88,7 +88,7 @@ test("only the topic grid is truncated", async ({ page }) => {
 
 test("a failed Todo refresh keeps the previous Briefing snapshot", async ({ page }) => {
   await open(page, { status: "ok", payload: fixture });
-  const story = page.getByText(fixture.topics[0].stories[0].title, { exact: true });
+  const story = page.getByText(fixture.topics[0].stories[1].title, { exact: true });
   await expect(story).toBeVisible();
   await page.route("**/api/briefing/morning", route => route.fulfill({ status: 503 }), { times: 1 });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -129,7 +129,7 @@ for (const feed of ["missing", "not_expected"]) {
     else await expect(page.getByText("Sage’s list didn’t arrive.")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Waiting on your yes" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Alerts" })).toHaveCount(0);
-    await expect(page.getByText(payload.topics[0].stories[0].title)).toBeVisible();
+    await expect(page.getByText(payload.topics[0].stories[1].title)).toBeVisible();
   });
 }
 
@@ -174,3 +174,112 @@ for (const width of [1440, 390]) {
     else expect(box.x).toBeGreaterThanOrEqual(before.x + before.width);
   });
 }
+
+test("read tolerance, optional count and non-dismissible decisions", async ({ page }) => {
+  const payload = structuredClone(fixture);
+  payload.alerts[0].read = true;
+  await open(page, { status: "ok", payload });
+  await expect(page.getByText(fixture.alerts[0].title, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(fixture.topics[0].stories[0].title, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/\d+ hidden/)).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Waiting on your yes" }).getByRole("button")).toHaveCount(0);
+});
+
+test("X removes immediately, rolls back on failure, then updates hidden count", async ({ page }) => {
+  await open(page, { status: "ok", payload: { ...fixture, read_count: 4 } });
+  await expect(page.getByText("4 hidden", { exact: true })).toBeVisible();
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  await page.route("**/api/briefing/digests/kiln/state", async route => {
+    expect(route.request().method()).toBe("PATCH");
+    expect(route.request().postDataJSON()).toEqual({ read: true });
+    await pending;
+    await route.fulfill({ status: 502 });
+  }, { times: 1 });
+  const dismiss = page.getByRole("button", { name: `Mark ${fixture.alerts[0].title} read`, exact: true });
+  await dismiss.click();
+  await expect(dismiss).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Alerts", exact: true })).toBeFocused();
+  finish();
+  await expect(dismiss).toBeVisible();
+  await expect(page.getByText("0 marked read; 1 failed. Try again.")).toBeVisible();
+  await expect(page.getByText("4 hidden", { exact: true })).toBeVisible();
+  await page.route("**/api/briefing/digests/kiln/state", route => route.fulfill({ json: { read: true } }));
+  await dismiss.click();
+  await expect(page.getByText("1 marked read.", { exact: true })).toBeVisible();
+  await expect(dismiss).toHaveCount(0);
+  await expect(page.getByText("5 hidden", { exact: true })).toBeVisible();
+});
+
+test("mark all restores only failed items and retries visible ids", async ({ page }) => {
+  await open(page, { status: "ok", payload: fixture });
+  await page.route("**/api/briefing/read-section", async route => {
+    expect(route.request().postDataJSON()).toEqual({ section: "alerts", ids: ["kiln", "bridge"] });
+    await route.fulfill({ json: { succeeded: ["kiln"], failed: ["bridge"] } });
+  }, { times: 1 });
+  const all = page.getByRole("button", { name: "Mark all Alerts read" });
+  await all.click();
+  await expect(page.getByText("1 marked read; 1 failed. Try again.")).toBeVisible();
+  await expect(page.getByText(fixture.alerts[0].title, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(fixture.alerts[1].title, { exact: true })).toBeVisible();
+  await page.route("**/api/briefing/read-section", async route => {
+    expect(route.request().postDataJSON()).toEqual({ section: "alerts", ids: ["bridge"] });
+    await route.fulfill({ json: { succeeded: ["bridge"], failed: [] } });
+  });
+  await all.click();
+  await expect(all).toBeDisabled();
+  await expect(page.getByRole("region", { name: "Alerts", exact: true }).getByText("No unread items.")).toBeVisible();
+});
+
+test("collapse and keyboard order persist, new sections keep feed order", async ({ page }) => {
+  await open(page, { status: "ok", payload: fixture });
+  const toggle = page.getByRole("button", { name: "Alerts", exact: true });
+  await toggle.focus(); await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toBeFocused();
+  await expect(page.getByText(fixture.alerts[0].title, { exact: true })).toBeHidden();
+  const handle = page.getByRole("button", { name: "Reorder In the workshop" });
+  await handle.focus(); await page.keyboard.press("ArrowUp"); await page.keyboard.press("ArrowUp");
+  await expect(handle).toBeFocused();
+  await expect(page.locator("main h3")).toHaveText(["In the workshop", "Alerts", "Field notes"]);
+  await expect(page.getByText("In the workshop moved to position 1 of 3.")).toBeVisible();
+  await page.reload();
+  await expect(page.locator("main h3")).toHaveText(["In the workshop", "Alerts", "Field notes"]);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await page.evaluate(() => localStorage.setItem("todo-v2-briefing-sections", JSON.stringify({ order: ["studio", "gone"], collapsed: ["alerts"] })));
+  await page.reload();
+  await expect(page.locator("main h3")).toHaveText(["In the workshop", "Alerts", "Field notes"]);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText(fixture.alerts[0].title, { exact: true })).toBeVisible();
+});
+
+test("drag reorder persists and corrupt preferences fall back safely", async ({ page }) => {
+  await open(page, { status: "ok", payload: fixture });
+  await page.evaluate(() => localStorage.setItem("todo-v2-briefing-sections", "invalid"));
+  await page.reload();
+  for (const name of ["Alerts", "Field notes", "In the workshop"]) await page.getByRole("button", { name, exact: true }).click();
+  const from = (await page.getByRole("button", { name: "Reorder In the workshop" }).boundingBox())!;
+  const to = (await page.getByRole("button", { name: "Reorder Alerts", exact: true }).boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+  await page.mouse.up();
+  await expect(page.locator("main h3")).toHaveText(["In the workshop", "Alerts", "Field notes"]);
+  await page.reload();
+  await expect(page.locator("main h3")).toHaveText(["In the workshop", "Alerts", "Field notes"]);
+});
+
+for (const width of [1440, 390]) test(`Today and Briefing alignment at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await open(page, { status: "ok", payload: { ...fixture, read_count: 3 } });
+  const today = (await page.getByRole("heading", { name: "Today", exact: true }).boundingBox())!;
+  const briefing = (await page.getByRole("heading", { name: "Briefing", exact: true }).boundingBox())!;
+  const tasks = (await page.getByRole("region", { name: "Active tasks" }).boundingBox())!;
+  if (width === 1440) expect(Math.abs(today.y - briefing.y)).toBeLessThan(2);
+  else {
+    expect(today.y).toBeLessThan(tasks.y);
+    expect(briefing.y).toBeGreaterThan(tasks.y + tasks.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
