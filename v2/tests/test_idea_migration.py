@@ -17,7 +17,7 @@ def snapshot(conn):
     result = {}
     for table in ("projects", "tasks", "task_history"):
         rows = conn.execute(f"SELECT * FROM {table} ORDER BY id")
-        later_columns = ("today_on", "legacy_id") if table == "tasks" else ()
+        later_columns = ("today_on", "legacy_id", "agent", "model") if table == "tasks" else ()
         result[table] = [{key: row[key] for key in row.keys() if key not in later_columns} for row in rows]
     return result
 

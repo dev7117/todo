@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Check, ListChecks, Sun } from "lucide-react";
 import { useKeyboardRow } from "../lib/taskKeyboard";
+import { AttributionChips } from "./TaskAttribution";
 import type { Project } from "../lib/projects";
 import { statuses, type Status, type Task } from "../lib/tasks";
 
@@ -31,6 +32,7 @@ function Card({ task, project, parent, progress, selected, select, navigate }: {
         {task.is_today && <span className="tag tag-accent"><Sun size={12} />On Today</span>}
         {selected && <span className="tag tag-accent"><Check size={12} />Selected</span>}
       </span>
+      <AttributionChips task={task} />
     </button>
   </li>;
 }

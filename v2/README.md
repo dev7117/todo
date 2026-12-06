@@ -331,3 +331,25 @@ characters. Either SHA may abbreviate the other, case-insensitively. An unlabell
 metadata, all three lists, anonymous MCP rejection, authenticated tool discovery
 and a JSON bar response. For streamable HTTP, the verifier initializes a session
 and lists tools. It never invokes a tool.
+
+## Task bot and model
+
+Board cards show the bot’s initials and the model label, including after completion.
+Use the Bot and Model fields in the task editor, or PATCH either field on
+`/api/tasks/{id}`. Omitted fields keep their values. Null or an empty string
+clears a field. Changes appear in task history.
+
+`GET /api/registry` lists the available slugs and their display text. To replace
+the bundled registry, set `TODO_V2_REGISTRY` to a readable JSON file and restart
+the app. The keys are slugs and the values are display names or model labels.
+
+```json
+{
+  "bots": {"atlas": "Atlas", "juniper": "Juniper", "quill": "Quill"},
+  "models": {"alpha": "Model Alpha", "beta": "Model Beta", "gamma": "Model Gamma"}
+}
+```
+
+MCP `create_task` accepts optional `agent` and `model` slugs. For an existing
+personal task, use `update_task` with its `task_id` and the fields to set or
+clear. Both tools use the existing bearer credential. Attribution is self-reported.

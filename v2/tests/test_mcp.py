@@ -14,7 +14,7 @@ from todo_v2.db import connect
 
 READS = {"get_overview", "list_projects", "list_tasks", "get_task", "search_tasks",
          "list_ideas", "get_idea", "list_agent_work"}
-WRITES = {"capture_idea", "create_task"}
+WRITES = {"capture_idea", "create_task", "update_task"}
 ACCEPT = {"Accept": "application/json, text/event-stream"}
 
 
@@ -89,7 +89,8 @@ def test_tool_surface(client):
     assert all(t["inputSchema"]["additionalProperties"] is False for t in tools)
     inputs = {t["name"]: set(t["inputSchema"]["properties"]) for t in tools}
     assert all({"area", "customer"} <= fields for fields in inputs.values())
-    assert inputs["create_task"] == {"title", "notes", "area", "customer"}
+    assert inputs["create_task"] == {"title", "notes", "area", "customer", "agent", "model"}
+    assert inputs["update_task"] == {"task_id", "agent", "model", "area", "customer"}
     assert inputs["capture_idea"] == {"title", "summary", "blocks", "project", "area", "customer", "source"}
     assert inputs["list_tasks"] == {"status", "today", "project", "include_closed", "limit", "area", "customer", "assignee"}
     assert inputs["search_tasks"] == {"query", "include_closed", "area", "customer", "limit"}
@@ -98,7 +99,7 @@ def test_tool_surface(client):
 
 
 def test_undeclared_arguments_fail_before_tools_run(client):
-    required = {"get_task": {"task_id": 1}, "search_tasks": {"query": "vellum"}, "get_idea": {"idea_id": 1},
+    required = {"update_task": {"task_id": 1}, "get_task": {"task_id": 1}, "search_tasks": {"query": "vellum"}, "get_idea": {"idea_id": 1},
                 "create_task": {"title": "Paper pendulum"}, "capture_idea": {"title": "Folded sundial"}}
     for name in READS | WRITES:
         assert "projct" in tool_error(client, name, **required.get(name, {}), projct="Vellum")
@@ -111,8 +112,9 @@ def test_undeclared_arguments_fail_before_tools_run(client):
 
 def test_work_items_are_rejected_before_capture(client):
     for name in WRITES:
+        args = {"task_id": 1} if name == "update_task" else {"title": "Paper astrolabe"}
         for fields in ({"area": "work"}, {"area": "personal", "customer": "Paper fleet"}):
-            assert "Work items aren't stored in this app." in tool_error(client, name, title="Paper astrolabe", **fields)
+            assert "Work items aren't stored in this app." in tool_error(client, name, **args, **fields)
     assert client.get("/api/tasks").json() == client.get("/api/ideas").json() == []
 
     task = call(client, "create_task", title="Paper astrolabe", area="personal", customer="")
@@ -284,3 +286,25 @@ def test_limit_contract(client, name, arguments, default, maximum):
     assert (limit["minimum"], limit["default"], limit["maximum"]) == (1, default, maximum)
     for invalid in (0, maximum + 1):
         assert "limit" in tool_error(client, name, limit=invalid, **arguments)
+
+
+def test_task_attribution(client):
+    task = call(client, "create_task", title="Fold the cloud sail", agent="atlas", model="alpha")
+    args = {"task_id": task["id"]}
+    assert (task["agent"], task["model"]) == ("atlas", "alpha")
+    assert call(client, "update_task", **args) == task
+    updated = call(client, "update_task", **args, agent="juniper", model="beta")
+    assert (updated["agent"], updated["model"]) == ("juniper", "beta")
+    for field in ("agent", "model"):
+        for slug in ("missing", "null"):
+            assert "Unknown" in tool_error(client, "update_task", **args, **{field: slug})
+            assert "Unknown" in tool_error(client, "create_task", title="Cloud spool", **{field: slug})
+    assert "status" in tool_error(client, "update_task", **args, agent=None, status="done")
+    for scope in ({"area": "work"}, {"customer": "Cloud loom"}):
+        assert "Work items" in tool_error(client, "update_task", **args, agent=None, **scope)
+    assert call(client, "get_task", **args) == updated
+    cleared = call(client, "update_task", **args, agent=None)
+    assert (cleared["agent"], cleared["model"]) == (None, "beta")
+    assert call(client, "update_task", **args, model="")["model"] is None
+    del client.headers["Authorization"]
+    assert rpc(client, "tools/call", name="update_task", arguments={**args, "agent": "atlas"}).status_code == 401

@@ -329,3 +329,31 @@ def test_project_move_traverses_an_already_assigned_child(client):
     assert rows[grandchild]["project_id"] == destination
     assert rows[child] == assigned
     assert client.get(child_path + "/history").json() == before
+
+
+def test_registry_override_and_attribution_history(tmp_path, monkeypatch):
+    import json
+
+    registry = {"bots": {"cobalt": "Cobalt Kite"}, "models": {"kite": "Model Kite"}}
+    source = tmp_path / "registry.json"
+    source.write_text(json.dumps(registry))
+    monkeypatch.setenv("TODO_V2_REGISTRY", str(source))
+    cfg = replace(config.load(), db_path=tmp_path / "tasks.db")
+    with TestClient(create_app(cfg)) as client:
+        assert client.get("/api/registry").json() == registry
+        task = client.post("/api/tasks", json={"title": "Fold the cobalt sails"}).json()
+        path = f'/api/tasks/{task["id"]}'
+        assert (task["agent"], task["model"]) == (None, None)
+        pair = {"agent": "cobalt", "model": "kite"}
+        saved = client.patch(path, json=pair).json()
+        assert (saved["agent"], saved["model"]) == ("cobalt", "kite")
+        for invalid in ({"agent": "atlas"}, {"model": "alpha", "agent": None}):
+            assert client.patch(path, json=invalid).status_code == 422
+        assert client.patch(path, json=pair).json() == saved
+        cleared = client.patch(path, json={"agent": "", "model": None}).json()
+        assert (cleared["agent"], cleared["model"]) == (None, None)
+        history = client.get(path + "/history").json()
+        assert [(h["field"], h["old_value"], h["new_value"]) for h in history[1:]] == [
+            ("agent", None, "cobalt"), ("model", None, "kite"),
+            ("agent", "cobalt", None), ("model", "kite", None),
+        ]

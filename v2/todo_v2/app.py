@@ -15,6 +15,7 @@ from mcp.server.streamable_http_manager import StreamableHTTPASGIApp
 from starlette.routing import Route
 
 from .db import connect
+from .registry import Registry
 
 from . import __version__, bar, config, from_v1, tasks, migrate, projects, ideas, blocks, search
 from .briefing import Briefing
@@ -26,6 +27,7 @@ def create_app(cfg: config.Config | None = None, *, agent_work: AgentWork | None
                clock: Callable[[], datetime] | None = None) -> FastAPI:
     cfg = cfg or config.load()
     agents = agent_work or AgentWork(cfg)
+    registry = Registry.load(cfg.registry_path)
     briefing = Briefing(cfg.briefing_url)
     zone = ZoneInfo(cfg.timezone)
     clock = clock or (lambda: datetime.now(timezone.utc))
@@ -41,7 +43,7 @@ def create_app(cfg: config.Config | None = None, *, agent_work: AgentWork | None
         agents.start()
         try:
             if cfg.api_token:
-                server = build_server(cfg.db_path, local_date, agents)
+                server = build_server(cfg.db_path, local_date, agents, registry)
                 async with server.session_manager.run():
                     yield {"mcp_transport": StreamableHTTPASGIApp(server.session_manager)}
             else:
@@ -81,8 +83,12 @@ def create_app(cfg: config.Config | None = None, *, agent_work: AgentWork | None
         agents.refresh()
         return agents.payload()
 
+    @app.get("/api/registry")
+    def task_registry() -> Registry:
+        return registry
+
     app.include_router(bar.router(cfg.db_path, local_date, zone))
-    app.include_router(tasks.router(cfg.db_path, local_date))
+    app.include_router(tasks.router(cfg.db_path, local_date, registry))
     app.include_router(search.router(cfg.db_path))
     app.include_router(projects.router(cfg.db_path, local_date))
     app.include_router(ideas.router(cfg.db_path))

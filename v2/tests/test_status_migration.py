@@ -6,7 +6,6 @@ import pytest
 
 from todo_v2 import migrate
 from todo_v2.db import connect
-from todo_v2.tasks import TASK_COLUMNS
 
 
 @pytest.fixture
@@ -33,7 +32,8 @@ def schema_seven(tmp_path):
 def test_status_rebuild_preserves_tasks_and_appends_only_moves(schema_seven, tmp_path):
     db = tmp_path / "migrated.db"
     shutil.copyfile(schema_seven, db)
-    tasks = f"SELECT {TASK_COLUMNS}, legacy_id FROM tasks ORDER BY id"
+    tasks = ("SELECT id, title, notes, status, parent_id, project_id, created_at, updated_at, "
+             "completed_at, today_on, legacy_id FROM tasks ORDER BY id")
     history = "SELECT id, task_id, timestamp, field, old_value, new_value FROM task_history ORDER BY id"
     with closing(connect(db)) as conn:
         assert migrate.schema_version(conn) == 7
@@ -43,7 +43,11 @@ def test_status_rebuild_preserves_tasks_and_appends_only_moves(schema_seven, tmp
                     (type = 'index' AND tbl_name = 'tasks') OR name GLOB 'tasks_fts_*' AND type = 'trigger'
                     ORDER BY name"""
         indexes_and_triggers = conn.execute(schema).fetchall()
-    result = migrate.migrate(db)
+    through_eight = tmp_path / "through-eight"
+    through_eight.mkdir()
+    for migration in migrate.discover()[:8]:
+        shutil.copyfile(migration.path, through_eight / migration.path.name)
+    result = migrate.migrate(db, through_eight)
     assert result.applied == [8] and result.backup is not None
     with closing(connect(db)) as conn, conn:
         assert [dict(row) for row in conn.execute(tasks)] == [
@@ -62,6 +66,6 @@ def test_status_rebuild_preserves_tasks_and_appends_only_moves(schema_seven, tmp
         conn.execute("UPDATE tasks SET title='Cut pennants' WHERE id=3")
         assert conn.execute(match, ("pennants",)).fetchone()[0] == 3
         assert conn.execute(match, ("stencils",)).fetchall() == []
-    assert migrate.migrate(db) == migrate.MigrationResult([], 8, None)
+    assert migrate.migrate(db, through_eight) == migrate.MigrationResult([], 8, None)
     with closing(connect(db)) as conn:
         assert conn.execute(history).fetchall() == entries

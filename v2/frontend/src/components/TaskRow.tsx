@@ -1,6 +1,7 @@
 import { type CSSProperties, type FormEvent, useEffect, useRef, useState } from "react";
 import { ChevronDown, NotebookPen, Sun } from "lucide-react";
 import { composing, useKeyboardRow } from "../lib/taskKeyboard";
+import { AttributionFields } from "./TaskAttribution";
 import BlocksEditor from "./BlocksEditor";
 import type { Block } from "../lib/blocks";
 import type { Project } from "../lib/projects";
@@ -83,10 +84,16 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
     finally { setBusy(false); }
   }
 
-  async function save(event: FormEvent) {
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !title.trim()) return;
-    await change({ title, notes, parent_id: parentId ? Number(parentId) : null });
+    const form = new FormData(event.currentTarget);
+    const attribution: Partial<Pick<Task, "agent" | "model">> = {};
+    for (const field of ["agent", "model"] as const) {
+      const value = form.get(field);
+      if (typeof value === "string" && value !== (task[field] ?? "")) attribution[field] = value || null;
+    }
+    await change({ title, notes, ...attribution, parent_id: parentId ? Number(parentId) : null });
   }
 
   async function addSubtask(event: FormEvent) {
@@ -190,6 +197,7 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
                 ))}
               </select>
             </label>
+            <AttributionFields task={task} busy={busy} />
             <div className="flex gap-2">
               <button className="btn btn-primary btn-sm" disabled={busy || !title.trim()}>Save</button>
               <button type="button" className="btn btn-quiet btn-sm" disabled={busy} onClick={closeEditor}>Close</button>

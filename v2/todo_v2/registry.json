@@ -1,0 +1,4 @@
+{
+  "bots": {"atlas": "Atlas", "juniper": "Juniper", "quill": "Quill"},
+  "models": {"alpha": "Model Alpha", "beta": "Model Beta", "gamma": "Model Gamma"}
+}
