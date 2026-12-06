@@ -15,6 +15,10 @@ export interface Project {
 }
 export interface ProjectDetail extends Project { tasks: Task[] }
 
+export function isOpenProject(project: Project) {
+  return project.status === "active" || project.status === "paused";
+}
+
 export async function projectRequest<T>(path = "", method = "GET", body?: object): Promise<T> {
   const response = await fetch(`/api/projects${path}`, {
     method,

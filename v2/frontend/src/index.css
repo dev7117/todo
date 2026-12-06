@@ -483,9 +483,6 @@ table, .tabular { font-variant-numeric: tabular-nums; }
 .task-edit:focus-visible { outline: none; }
 
 @media (max-width: 639px) {
-  /* A long project option must also fit when the Today filter wraps. */
-  label:has(> [aria-label="Filter by project"]) { max-width: 100%; }
-  select[aria-label="Filter by project"] { min-width: 0; }
   .task-summary { grid-template-columns: minmax(0, 1fr); gap: 0; padding-block: 0; }
   .task-meta {
     margin-inline-start: 42px; /* checkbox, glyph and their gaps */
@@ -504,3 +501,10 @@ table, .tabular { font-variant-numeric: tabular-nums; }
   color: rgb(var(--c-fg));
 }
 .keyboard-dialog::backdrop { background: rgb(0 0 0 / 0.35); }
+
+@layer components {
+  .filter-toolbar { @apply flex items-center gap-2; }
+  @media (pointer: coarse) {
+    .filter-toolbar :is(button, input, select) { min-height: 44px; }
+  }
+}
