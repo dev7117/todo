@@ -38,7 +38,7 @@ async function openBoard(page: Page) {
     await route.fulfill({ json });
   });
   await page.route("**/health", (route) => route.fulfill({ json: { version: "test", schema_version: 6 } }));
-  await page.goto(server.resolvedUrls!.local[0]);
+  await page.goto(new URL("/tasks", server.resolvedUrls!.local[0]).href);
   await expect(card(page)).toBeVisible();
   return patches;
 }
@@ -71,6 +71,41 @@ test("mouse drops change only status and update every column count", async ({ pa
     }
   }
   expect(patches).toEqual([...columns.slice(1), "todo"].map((status) => ({ id: 1, body: { status } })));
+});
+
+test("status shortcuts pause until a held drag is cancelled", async ({ page }) => {
+  const patches = await openBoard(page);
+  const source = card(page);
+  const target = column(page, "waiting");
+  await source.focus();
+  await mouseDrag(page, source, target.getByRole("heading"));
+  await expect(target).toHaveAttribute("data-drag-over", "true");
+  await expect(source).toBeFocused();
+  await page.keyboard.press("l");
+  expect(patches).toEqual([]);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(page.locator("[data-drag-over]")).toHaveCount(0);
+  await expect(column(page, "todo").getByText(title)).toBeVisible();
+  expect(patches).toEqual([]);
+
+  await source.press("l");
+  await expect(column(page, "planning").getByText(title)).toBeVisible();
+  expect(patches).toEqual([{ id: 1, body: { status: "planning" } }]);
+});
+
+test("a saved drop survives a failed list refresh", async ({ page }) => {
+  const patches = await openBoard(page);
+  await page.route("**/api/tasks", (route) => route.fulfill({ status: 503, json: {} }));
+  const done = column(page, "done");
+  await mouseDrag(page, card(page), done.getByRole("heading"));
+  await expect(done).toHaveAttribute("data-drag-over", "true");
+  await page.mouse.up();
+  await expect(page.getByRole("status").filter({ hasText: "Task moved. Could not refresh the board." })).toBeVisible();
+  await expect(done.getByText(title)).toBeVisible();
+  await expect(done.getByRole("heading").locator("span")).toHaveText("2");
+  await expect(page.getByText("Could not move task", { exact: false })).toHaveCount(0);
+  expect(patches).toEqual([{ id: 1, body: { status: "done" } }]);
 });
 
 test("a rejected save rolls back the optimistic card and counts", async ({ page }) => {
@@ -136,8 +171,11 @@ test("a subtask drop leaves its parent in place", async ({ page }) => {
   expect(patches).toEqual([{ id: 6, body: { status: "waiting" } }]);
 });
 
-test.describe("phone", () => {
-  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+for (const [device, viewport] of [
+  ["phone", { width: 390, height: 844 }],
+  ["tablet", { width: 768, height: 1024 }],
+] as const) test.describe(device, () => {
+  test.use({ hasTouch: true, isMobile: true, viewport });
 
   test("the grip moves the card and a plain swipe scrolls the board", async ({ page }) => {
     const patches = await openBoard(page);

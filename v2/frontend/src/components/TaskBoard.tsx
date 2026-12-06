@@ -1,4 +1,4 @@
-import { useContext, useState, type ReactNode } from "react";
+import { useContext, useLayoutEffect, useState, type ReactNode } from "react";
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors,
   type CollisionDetection, type DragEndEvent } from "@dnd-kit/core";
 import { Check, GripVertical, ListChecks, Sun } from "lucide-react";
@@ -9,6 +9,7 @@ import { request, statuses, type Status, type Task } from "../lib/tasks";
 interface BoardProps {
   tasks: Task[];
   projects: Project[];
+  refreshAfterMove: (saved: Task) => Promise<void>;
   navigate: (to: string, replace?: boolean) => void;
 }
 
@@ -48,8 +49,8 @@ function Card({ task, project, parent, progress, selected, select, navigate, sav
         listeners?.onPointerDown(event);
       }}
       onClick={() => navigate(detail)}>
-      <span className="block pr-6 font-medium leading-snug">{task.title}</span>
-      <span data-drag-handle aria-hidden="true" title="Drag to move" className="!mt-0 absolute right-0 top-0 grid h-11 w-9 touch-none place-items-center text-faint">
+      <span className="block pr-8 font-medium leading-snug">{task.title}</span>
+      <span data-drag-handle aria-hidden="true" title="Drag to move" className="!mt-0 absolute right-0 top-0 grid h-11 w-11 touch-none place-items-center text-muted">
         <GripVertical size={16} />
       </span>
       {parent && <span className="block text-xs text-muted">Subtask of {parent}</span>}
@@ -63,12 +64,18 @@ function Card({ task, project, parent, progress, selected, select, navigate, sav
   </li>;
 }
 
-export default function TaskBoard({ tasks, projects, navigate }: BoardProps) {
+export default function TaskBoard({ tasks, projects, navigate, refreshAfterMove }: BoardProps) {
   const [selection, setSelection] = useState<Set<number>>(new Set());
   const scope = useContext(TaskKeyboard);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
   const [dragged, setDragged] = useState<Task | null>(null);
   const [pending, setPending] = useState<Pick<Task, "id" | "status" | "completed_at"> | null>(null);
+
+  useLayoutEffect(() => {
+    if (!scope || !dragged) return;
+    scope.dragging = true;
+    return () => { scope.dragging = false; };
+  }, [scope, dragged]);
 
   async function drop({ active, over }: DragEndEvent) {
     setDragged(null);
@@ -77,12 +84,19 @@ export default function TaskBoard({ tasks, projects, navigate }: BoardProps) {
     if (!task || !status || task.status === status || pending) return;
     setPending({ id: task.id, status, completed_at: status === "done" ? new Date().toISOString() : null });
     scope?.announce("");
+    let saved: Task;
     try {
-      await request(`/${task.id}`, "PATCH", { status });
-      await scope?.list?.refresh();
-      scope?.announce(`${task.title} · ${statuses[status]}`);
+      saved = await request<Task>(`/${task.id}`, "PATCH", { status });
     } catch {
       scope?.announce("Could not move task. Try again.");
+      setPending(null);
+      return;
+    }
+    try {
+      await refreshAfterMove(saved);
+      scope?.announce(`${task.title} · ${statuses[status]}`);
+    } catch {
+      scope?.announce("Task moved. Could not refresh the board.");
     } finally {
       setPending(null);
     }
