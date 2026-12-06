@@ -3,7 +3,7 @@ import { createServer, type ViteDevServer } from "vite";
 
 const longProject = "Field guide illustrations and print production";
 const longTitle = "Confirm the paper stock and foldout map dimensions with the printer before sending the illustrated field guide to press";
-const projects = [{ id: 1, title: "Spring issue" }, { id: 2, title: longProject }];
+const projects = [{ id: 1, title: "Spring issue", status: "active" }, { id: 2, title: longProject, status: "paused" }];
 const tasks = [
   { title: "Choose cover stock", project_id: null },
   { title: "Lay out field guide", project_id: 1, status: "in_progress" },

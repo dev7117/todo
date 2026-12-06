@@ -4,7 +4,7 @@ import { composing, useKeyboardRow } from "../lib/taskKeyboard";
 import { AttributionFields } from "./TaskAttribution";
 import BlocksEditor from "./BlocksEditor";
 import type { Block } from "../lib/blocks";
-import type { Project } from "../lib/projects";
+import { isOpenProject, type Project } from "../lib/projects";
 import { canParent, type HistoryEntry, request, statuses, type Status, type Task } from "../lib/tasks";
 
 const glyphs: Record<Status, string> = {
@@ -150,7 +150,7 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
               className="task-picker" value={task.project_id ?? ""}
               disabled={busy || editing} onChange={(event) => void change({ project_id: event.target.value ? Number(event.target.value) : null })}>
               <option value="">No project</option>
-              {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
+              {projects.filter(p => isOpenProject(p) || p.id === task.project_id).map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
             </select>
             <ChevronDown className="task-chevron" size={12} aria-hidden="true" />
           </div>

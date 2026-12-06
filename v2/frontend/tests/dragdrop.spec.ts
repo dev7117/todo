@@ -161,7 +161,9 @@ test("dropping on the source or in an editor and dragging from an editor send no
 
 test("a subtask drop leaves its parent in place", async ({ page }) => {
   const patches = await openBoard(page);
-  await page.getByLabel("Show subtasks").check();
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Show subtasks" }).click();
+  await page.keyboard.press("Escape");
   const target = column(page, "waiting");
   await mouseDrag(page, card(page, child), target.getByRole("heading"));
   await expect(target).toHaveAttribute("data-drag-over", "true");

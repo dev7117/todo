@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import ProjectProgress from "../components/ProjectProgress";
-import { type Project, projectRequest, projectStatuses } from "../lib/projects";
+import { isOpenProject, type Project, projectRequest, projectStatuses } from "../lib/projects";
 
 export default function ProjectsPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -8,6 +8,9 @@ export default function ProjectsPage({ onNavigate }: { onNavigate: (path: string
   const [error, setError] = useState("");
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
+  const params = new URLSearchParams(location.search);
+  const showDone = params.has("showDone");
+  const visible = showDone ? projects : projects.filter(isOpenProject);
   async function load() {
     setLoading(true); setError("");
     try { setProjects(await projectRequest<Project[]>()); }
@@ -34,11 +37,18 @@ export default function ProjectsPage({ onNavigate }: { onNavigate: (path: string
         required value={title} disabled={busy || loading} onChange={(event) => setTitle(event.target.value)} />
       <button className="btn btn-primary" disabled={busy || loading || !title.trim()}>Add</button>
     </form>
+    <label className="mb-3 inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+      <input type="checkbox" checked={showDone} onChange={event => {
+        if (event.target.checked) params.set("showDone", "1");
+        else params.delete("showDone");
+        onNavigate(location.pathname + (params.size ? "?" + params : ""));
+      }} />Show done
+    </label>
     {error && <div role="alert" className="mb-4 text-danger">{error}
       <button className="btn btn-quiet btn-sm" onClick={load}>Retry</button></div>}
-    {loading ? <p role="status" className="text-muted">Loading projects…</p> : projects.length ? (
+    {loading ? <p role="status" className="text-muted">Loading projects…</p> : visible.length ? (
       <ul className="grid gap-4 md:grid-cols-2">
-        {projects.map((project) => <li key={project.id} className="well min-w-0">
+        {visible.map((project) => <li key={project.id} className="well min-w-0">
           <a href={`/projects/${project.id}`} className="block space-y-4 p-5">
             <div className="flex items-start justify-between gap-3">
               <h2 className="font-semibold [overflow-wrap:anywhere]">{project.title}</h2>
@@ -50,6 +60,6 @@ export default function ProjectsPage({ onNavigate }: { onNavigate: (path: string
           </a>
         </li>)}
       </ul>
-    ) : !error && <div className="well px-6 py-16 text-center text-muted">No projects yet. Add one when you’re ready.</div>}
+    ) : !error && <div className="well px-6 py-16 text-center text-muted">{projects.length ? "No active or paused projects." : "No projects yet. Add one when you’re ready."}</div>}
   </div>;
 }
