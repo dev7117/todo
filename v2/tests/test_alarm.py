@@ -15,7 +15,7 @@ from todo_v2.app import create_app
 ORIGIN = "http://ha.invalid"
 TOKEN = "test-token"
 SAMPLE = {
-    "sensor.wake_alarm_next": "2026-12-08T06:45:00-05:00",
+    "sensor.wake_alarm_next": "2026-12-08T11:45:00Z",
     "sensor.wake_alarm_next_source": "override",
     "sensor.wake_alarm_next_time": "06:45",
     "binary_sensor.wake_alarm_next_enabled": "on",
@@ -173,6 +173,20 @@ def test_next_day_uses_local_4am_boundary(configured, fake, monkeypatch, hour, m
     instant = datetime(2026, 12, 8, hour, minute, tzinfo=zone).astimezone(timezone.utc)
     fake.states[alarm.STATES["next"]] = f"{next_date}T06:45:00-08:00"
     client = TestClient(create_app(clock=lambda: instant))
+    assert client.get("/api/alarm").json()["next_day"] == expected
+
+
+@pytest.mark.parametrize("stamp,expected", [
+    pytest.param("2026-12-07T04:00:00+00:00", "today", id="late-evening"),
+    pytest.param("2026-12-07T06:00:00Z", "today", id="before-next-reset"),
+    pytest.param("2026-12-07T12:00:00+00:00", "tomorrow", id="weekday-morning"),
+])
+def test_next_day_from_utc_in_detroit(configured, fake, monkeypatch, stamp, expected):
+    zone = ZoneInfo("America/Detroit")
+    monkeypatch.setenv("TODO_V2_TZ", zone.key)
+    now = datetime(2026, 12, 6, 22, tzinfo=zone)
+    fake.states[alarm.STATES["next"]] = stamp
+    client = TestClient(create_app(clock=lambda: now))
     assert client.get("/api/alarm").json()["next_day"] == expected
 
 
