@@ -20,6 +20,34 @@ def client(cfg):
         yield client
 
 
+def test_storage_only_column_stays_out_of_task_payloads_and_history(client, cfg):
+    from contextlib import closing
+    import json
+    from todo_v2.db import connect
+
+    response = client.post("/api/tasks", json={"title": "Fold the paper sails", "today": True})
+    assert response.status_code == 201
+    created = response.json()
+    assert "legacy_id" not in created
+    path = f'/api/tasks/{created["id"]}'
+    with closing(connect(cfg.db_path)) as conn, conn:
+        conn.execute("UPDATE tasks SET legacy_id = 73 WHERE id = ?", (created["id"],))
+
+    project_id = client.post("/api/projects", json={"title": "Paper Fleet"}).json()["id"]
+    response = client.patch(path, json={"project_id": project_id})
+    assert response.status_code == 200
+    edited = response.json()
+    assert "legacy_id" not in edited
+    assert client.get("/api/tasks").json() == [edited]
+    assert client.get("/api/tasks/today").json() == [edited]
+    assert client.get(f"/api/projects/{project_id}").json()["tasks"] == [edited]
+
+    history = client.get(path + "/history").json()
+    assert [entry["field"] for entry in history] == ["create", "today_on", "project_id"]
+    assert all("legacy_id" not in entry for entry in history)
+    assert json.loads(history[0]["new_value"]) == created
+
+
 def test_round_trip(client):
     assert client.get("/api/tasks").json() == []
     response = client.post("/api/tasks", json={"title": "  Pick up oat milk  "})
