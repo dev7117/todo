@@ -23,6 +23,7 @@ class Config:
     github_poll_minutes: int = 5
     github_api_base: str = "https://api.github.com"
     briefing_url: str = field(default="", repr=False)
+    api_token: str = field(default="", repr=False)
 
 
 def poll_minutes(value: str) -> int:
@@ -48,6 +49,7 @@ def load() -> Config:
         port=int(os.getenv("TODO_V2_PORT", "7680")),
         commit=os.getenv("GIT_SHA", "dev"),
         timezone=os.getenv("TODO_V2_TZ", "America/Detroit"),
+        api_token=os.getenv("API_TOKEN", "").strip(),
         briefing_url=os.getenv("TODO_V2_BRIEFING_URL", "").strip(),
         github_token=os.getenv("TODO_V2_GITHUB_TOKEN", "").strip(),
         github_repos=repos(os.getenv("TODO_V2_GITHUB_REPOS", "")),

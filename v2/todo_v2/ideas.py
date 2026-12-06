@@ -11,6 +11,12 @@ from .db import connect, now
 from .tasks import Parent, Title
 
 Status = Literal["seed", "exploring", "parked", "promoted", "dropped"]
+StatusFilter = Status | Literal["open"]
+IDEA_COLUMNS = "id, title, summary, status, project_id, created_at, updated_at"
+
+
+def _columns(include_legacy_id: bool) -> str:
+    return IDEA_COLUMNS + ", legacy_id" if include_legacy_id else IDEA_COLUMNS
 
 
 class CreateIdea(BaseModel):
@@ -49,55 +55,83 @@ class IdeaDetail(Idea):
     blocks: list[Block]
 
 
+def get(conn, idea_id, *, include_legacy_id: bool = False):
+    row = conn.execute(f"SELECT {_columns(include_legacy_id)} FROM ideas WHERE id = ?", (idea_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Idea not found")
+    return dict(row)
+
+
 def validate_project(conn, project_id):
     if project_id is not None and conn.execute("SELECT 1 FROM projects WHERE id = ?", (project_id,)).fetchone() is None:
         raise HTTPException(422, "Project not found")
 
 
+def read_ideas(db_path: Path, status: StatusFilter | None = None, project_id: int | None = None, *,
+               query: str | None = None, limit: int = -1, include_legacy_id: bool = False):
+    with closing(connect(db_path)) as conn:
+        clauses, params = [], []
+        if status == "open":
+            clauses.append("status NOT IN ('promoted', 'dropped')")
+        elif status is not None:
+            clauses.append("status = ?")
+            params.append(status)
+        if project_id is not None:
+            clauses.append("project_id = ?")
+            params.append(project_id)
+        for word in (query or "").split():
+            clauses.append("(instr(lower(title), lower(?)) OR instr(lower(summary), lower(?)) OR EXISTS "
+                           "(SELECT 1 FROM blocks WHERE idea_id = ideas.id AND instr(lower(body), lower(?))))")
+            params.extend((word, word, word))
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        sql = f"SELECT {_columns(include_legacy_id)} FROM ideas{where} ORDER BY id LIMIT ?"
+        return [dict(row) for row in conn.execute(sql, (*params, limit))]
+
+
 def insert_idea(conn, body: CreateIdea):
+    """Insert an idea in the caller's write transaction."""
     validate_project(conn, body.project_id)
     stamp = now()
-    row = conn.execute(
-        "INSERT INTO ideas (title, summary, status, project_id, created_at, updated_at) "
-        "VALUES (?, ?, ?, ?, ?, ?) RETURNING *",
+    cursor = conn.execute(
+        "INSERT INTO ideas (title, summary, status, project_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
         (body.title, body.summary, body.status, body.project_id, stamp, stamp),
-    ).fetchone()
-    return dict(row)
+    )
+    return get(conn, cursor.lastrowid)
+
+
+def insert_starting_notes(conn, idea, note_bodies: list[str]):
+    stamp = idea["created_at"]
+    conn.executemany(
+        "INSERT INTO blocks (idea_id, kind, body, position, created_at, updated_at) "
+        "VALUES (?, 'note', ?, ?, ?, ?)",
+        ((idea["id"], text, position, stamp, stamp) for position, text in enumerate(note_bodies)),
+    )
+    return ordered(conn, "ideas", idea["id"])
+
+
+def read_idea(db_path: Path, idea_id: int, *, include_legacy_id: bool = False):
+    with closing(connect(db_path)) as conn, conn:
+        conn.execute("BEGIN")
+        return {**get(conn, idea_id, include_legacy_id=include_legacy_id), "blocks": ordered(conn, "ideas", idea_id)}
 
 
 def router(db_path: Path) -> APIRouter:
     api = APIRouter(prefix="/api/ideas", tags=["ideas"])
 
-    def get(conn, idea_id):
-        row = conn.execute("SELECT * FROM ideas WHERE id = ?", (idea_id,)).fetchone()
-        if row is None:
-            raise HTTPException(404, "Idea not found")
-        return dict(row)
-
     @api.get("", response_model=list[Idea])
     def list_ideas(status: Status | None = None, project_id: int | None = None):
-        with closing(connect(db_path)) as conn:
-            clauses, params = [], []
-            if status is not None:
-                clauses.append("status = ?")
-                params.append(status)
-            if project_id is not None:
-                clauses.append("project_id = ?")
-                params.append(project_id)
-            where = " WHERE " + " AND ".join(clauses) if clauses else ""
-            return [dict(row) for row in conn.execute("SELECT * FROM ideas" + where + " ORDER BY id", params)]
+        return read_ideas(db_path, status, project_id, include_legacy_id=True)
 
     @api.post("", status_code=201, response_model=Idea)
     def create_idea(body: CreateIdea):
         with closing(connect(db_path)) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
-            return insert_idea(conn, body)
+            idea = insert_idea(conn, body)
+            return {**idea, "legacy_id": None}  # A new HTTP capture has no imported identity.
 
     @api.get("/{idea_id}", response_model=IdeaDetail)
     def get_idea(idea_id: int):
-        with closing(connect(db_path)) as conn, conn:
-            conn.execute("BEGIN")
-            return {**get(conn, idea_id), "blocks": ordered(conn, "ideas", idea_id)}
+        return read_idea(db_path, idea_id, include_legacy_id=True)
 
     @api.patch("/{idea_id}", response_model=Idea)
     def edit_idea(idea_id: int, body: EditIdea):
@@ -111,6 +145,6 @@ def router(db_path: Path) -> APIRouter:
                 assignments = ", ".join(f"{key} = ?" for key in changes)
                 conn.execute(f"UPDATE ideas SET {assignments}, updated_at = ? WHERE id = ?",
                              (*changes.values(), now(), idea_id))
-            return get(conn, idea_id)
+            return get(conn, idea_id, include_legacy_id=True)
 
     return api
