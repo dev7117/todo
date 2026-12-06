@@ -21,10 +21,11 @@ function Decisions({ decisions }: { decisions: Digest["decisions"] }) {
   </section>;
 }
 
-export default function TodayDashboard({ children }: { children: ReactNode }) {
+export default function TodayDashboard({ children, heading }: { children: ReactNode; heading: ReactNode }) {
   const { snapshot, refreshFailed } = useBriefing();
   return <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
     <div className="min-w-0">
+      {heading}
       {snapshot?.payload && <Decisions decisions={snapshot.payload.decisions} />}
       {children}
     </div>

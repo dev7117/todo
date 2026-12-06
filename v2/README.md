@@ -299,8 +299,8 @@ The keyboard layer shipped in #43 (issue #19). Open **Shortcuts** in the header
 or choose **Show keyboard shortcuts** in the command palette to see the available keys. Decisions awaiting your
 response appear above the editable Today list when there are any. Briefing
 shows alerts first, then topic stories, beside the list on wide screens and
-below it on narrow screens. Read and saved indicators reflect the edition as
-received. Old `/morning` links redirect to `/today`. The Morning navigation
+below it on narrow screens. Saved indicators reflect the edition as
+received; read items are hidden. Old `/morning` links redirect to `/today`. The Morning navigation
 item has been removed.
 
 At v2 cutover, the optional server setting
@@ -358,3 +358,24 @@ personal task, use `update_task` with its `task_id` and the fields to set or
 clear. Both tools accept JSON null or `""` to clear attribution. Omitting a field
 on `update_task` preserves its value. Both tools use the existing bearer credential.
 Attribution is self-reported.
+
+### Briefing controls
+
+Today hides items already marked read. The X marks one alert or story read;
+Mark all read applies to the currently visible items in that section. Both hide
+items immediately and restore failed writes with a result message. Decisions
+have no dismissal controls. An optional edition `read_count` displays N hidden.
+
+The browser writes only to Todo: `PATCH /api/briefing/digests/{id}/state` accepts
+only a strict `{"read": true}` body. `POST /api/briefing/read-section` accepts
+`{section, ids}` with unique safe IDs, at most 10 for `alerts` or 6 for a topic.
+It returns `succeeded` and `failed` ID lists. Todo sends fixed-path per-ID PATCHes
+with only read true, no redirects and the same three-second timeout as reads.
+Successful writes update the fallback snapshot. No database state is added.
+
+Alerts and topics start expanded. Collapse controls expose their state; drag
+handles also accept Up/Down arrow keys and announce the new position. Focus
+stays on the moved handle, or returns to the section control after dismissal.
+Order and collapsed topic keys persist in browser storage. New sections follow
+saved sections in feed order; unavailable storage leaves controls usable for
+the current visit.

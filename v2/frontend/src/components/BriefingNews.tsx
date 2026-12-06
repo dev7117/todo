@@ -1,15 +1,5 @@
-import type { Alert, Digest, Snapshot, Story } from "../lib/briefing";
-import Title from "./BriefingTitle";
-
-const more = <p className="mt-2 text-sm text-muted">More not shown.</p>;
-
-function StoryList({ stories }: { stories: (Story | Alert)[] }) {
-  return <ul className="well divide-y divide-edge">{stories.map(s => <li key={s.id} className="p-4">
-    <Title item={s} />
-    <p className="mt-1 text-sm">{s.summary}</p>
-    <p className="mt-2 text-xs text-muted">{["topic" in s && s.topic, ...s.sources, s.read ? "Read" : "Unread", s.saved ? "Saved" : "Unsaved"].filter(Boolean).join(" · ")}</p>
-  </li>)}</ul>;
-}
+import type { Digest, Snapshot } from "../lib/briefing";
+import BriefingSections from "./BriefingSections";
 
 function Edition({ digest }: { digest: Digest }) {
   const { edition, sources } = digest;
@@ -20,17 +10,7 @@ function Edition({ digest }: { digest: Digest }) {
     {!!sources.missing.length && <p className="mt-2 text-sm">Missing sources: {sources.missing.join(", ")}</p>}
     {!!sources.invalid.length && <p className="mt-2 text-sm">Invalid sources: {sources.invalid.join(", ")}</p>}
     {!edition ? <p className="well mt-3 p-4">No briefing yet.</p> : <>
-      {(!!digest.alerts?.length || digest.alerts_truncated) && <section className="mt-4">
-        <h3 className="mb-2 font-semibold">Alerts</h3>
-        <StoryList stories={digest.alerts ?? []} />
-        {digest.alerts_truncated && more}
-      </section>}
-      <div className="mt-5 grid gap-5">{digest.topics.map(topic =>
-        <section key={topic.topic} aria-label={topic.label ?? topic.topic}>
-          <h3 className="mb-2 font-semibold">{topic.label ?? topic.topic}</h3>
-          <StoryList stories={topic.stories} />
-          {topic.truncated && more}
-        </section>)}</div>
+      <BriefingSections digest={digest} />
       {digest.topics_truncated && <p className="mt-4 border-t border-edge pt-3 text-sm text-muted">
         <span className="font-medium">Topics</span> · <span>More not shown.</span>
       </p>}
