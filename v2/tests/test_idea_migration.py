@@ -14,8 +14,12 @@ FIXTURE = Path(__file__).parent / "fixtures" / "projects-v4.sqlite3"
 
 
 def snapshot(conn):
-    return {table: [{key: row[key] for key in row.keys() if key != "today_on"} for row in conn.execute(f"SELECT * FROM {table} ORDER BY id")]
-            for table in ("projects", "tasks", "task_history")}
+    result = {}
+    for table in ("projects", "tasks", "task_history"):
+        rows = conn.execute(f"SELECT * FROM {table} ORDER BY id")
+        later_columns = ("today_on", "legacy_id") if table == "tasks" else ()
+        result[table] = [{key: row[key] for key in row.keys() if key not in later_columns} for row in rows]
+    return result
 
 
 def test_schema_four_fixture_backup_and_preservation(tmp_path, monkeypatch):

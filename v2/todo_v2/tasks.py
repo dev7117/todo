@@ -220,7 +220,8 @@ def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
         with closing(connect(db_path)) as conn:
             get_task(conn, task_id, local_date())
             return [dict(row) for row in conn.execute(
-                "SELECT * FROM task_history WHERE task_id = ? ORDER BY id", (task_id,),
+                "SELECT id, task_id, timestamp, field, old_value, new_value FROM task_history "
+                "WHERE task_id = ? ORDER BY id", (task_id,),
             )]
 
     return api

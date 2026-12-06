@@ -25,16 +25,13 @@ def test_storage_only_column_stays_out_of_task_payloads_and_history(client, cfg)
     import json
     from todo_v2.db import connect
 
-    with closing(connect(cfg.db_path)) as conn, conn:
-        conn.execute("ALTER TABLE tasks ADD COLUMN legacy_id INTEGER DEFAULT 73")
-
     response = client.post("/api/tasks", json={"title": "Fold the paper sails", "today": True})
     assert response.status_code == 201
     created = response.json()
     assert "legacy_id" not in created
     path = f'/api/tasks/{created["id"]}'
-    with closing(connect(cfg.db_path)) as conn:
-        assert conn.execute("SELECT legacy_id FROM tasks WHERE id = ?", (created["id"],)).fetchone()[0] == 73
+    with closing(connect(cfg.db_path)) as conn, conn:
+        conn.execute("UPDATE tasks SET legacy_id = 73 WHERE id = ?", (created["id"],))
 
     project_id = client.post("/api/projects", json={"title": "Paper Fleet"}).json()["id"]
     response = client.patch(path, json={"project_id": project_id})

@@ -16,9 +16,12 @@ FIXTURE = Path(__file__).parent / "fixtures" / "ideas-v5.sqlite3"
 
 
 def snapshot(conn):
-    return {table: [{key: row[key] for key in row.keys() if key != "today_on"} for row in
-                    conn.execute(f"SELECT * FROM {table} ORDER BY id")]
-            for table in ("tasks", "projects", "task_history", "ideas", "blocks")}
+    result = {}
+    for table in ("tasks", "projects", "task_history", "ideas", "blocks"):
+        rows = conn.execute(f"SELECT * FROM {table} ORDER BY id")
+        later_columns = ("today_on", "legacy_id") if table == "tasks" else ()
+        result[table] = [{key: row[key] for key in row.keys() if key not in later_columns} for row in rows]
+    return result
 
 
 def test_schema_five_backfill_backup_preservation(tmp_path, monkeypatch):
@@ -39,7 +42,7 @@ def test_schema_five_backfill_backup_preservation(tmp_path, monkeypatch):
         return original(conn, path, current)
     monkeypatch.setattr(migrate, "backup", backup)
     result = migrate.migrate(db)
-    assert result.applied == [6] and result.schema_version == migrate.discover()[-1].version
+    assert result.applied == [m.version for m in migrate.discover() if m.version > 5]
     assert calls == [5] and result.backup is not None
     assert len(list(tmp_path.glob("*.bak"))) == 1
     with closing(connect(result.backup)) as conn:
@@ -47,7 +50,8 @@ def test_schema_five_backfill_backup_preservation(tmp_path, monkeypatch):
     with closing(connect(db)) as conn, conn:
         assert snapshot(conn) == before
         assert all(row[0] is None for row in conn.execute("SELECT today_on FROM tasks"))
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == result.schema_version
+        assert all(row[0] is None for row in conn.execute("SELECT legacy_id FROM tasks"))
         conn.execute("INSERT INTO task_history (task_id,timestamp,field,new_value) VALUES (1,'same','today_on','2026-11-27')")
         for sql in ("UPDATE task_history SET new_value = 'erased'", "DELETE FROM task_history"):
             with pytest.raises(sqlite3.IntegrityError, match="append-only"):
