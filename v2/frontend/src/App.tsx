@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Keyboard } from "lucide-react";
 import KeyboardLayer from "./components/KeyboardLayer";
 import AgentsPage, { useAgentWork } from "./pages/AgentsPage";
 import ProjectsPage from "./pages/ProjectsPage";
@@ -48,11 +49,22 @@ function BuildInfo() {
 }
 
 function currentPath() {
-  const { pathname, search, hash } = window.location;
-  if (pathname === "/morning" || pathname === "/morning/") {
-    window.history.replaceState(null, "", "/today" + search + hash);
+  const url = new URL(window.location.href);
+  const { pathname, searchParams } = url;
+  if (pathname === "/" || pathname === "/morning" || pathname === "/morning/") {
+    const task = searchParams.get("task");
+    if (task !== null && /^\d+$/.test(task)) {
+      url.pathname = `/tasks/${task}`;
+      searchParams.delete("task");
+    } else if (pathname === "/" && task === null &&
+      ["project", "done", "today", "subtasks", "cancelled", "q"].some(key => searchParams.has(key))) {
+      url.pathname = "/tasks";
+    } else {
+      url.pathname = "/today";
+    }
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
   }
-  return window.location.pathname + search;
+  return url.pathname + url.search;
 }
 
 export default function App() {
@@ -83,19 +95,19 @@ export default function App() {
     window.scrollTo(0, 0);
   }
   return (
-    <KeyboardLayer navigate={navigateTo}><div className="frame">
+    <KeyboardLayer navigate={navigateTo}>{(showShortcuts) => <div className="frame">
       <header className="sticky top-0 z-40 border-b border-edge bg-panel/80 backdrop-blur-xl backdrop-saturate-150">
         <div className="mx-auto flex min-h-14 flex-wrap py-2 max-w-[1280px] items-center gap-2 px-4 sm:gap-6 sm:px-8">
-          <a href="/" onClick={(event) => navigate(event, "/")} className="inline-flex shrink-0 items-center gap-2.5 text-[0.9375rem] font-semibold tracking-[-0.015em]">
+          <a href="/today" onClick={(event) => navigate(event, "/today")} className="inline-flex shrink-0 items-center gap-2.5 text-[0.9375rem] font-semibold tracking-[-0.015em]">
             <Mark />
             <span>Todo</span>
             <span className="tag">v2</span>
           </a>
           <nav aria-label="Main navigation" className="order-last flex w-full flex-wrap items-center gap-1 sm:order-none sm:w-auto">
-            <a href="/" onClick={(event) => navigate(event, "/")} aria-current={pathname === "/" ? "page" : undefined}
-              className={`btn btn-sm ${pathname === "/" ? "btn-ghost" : "btn-quiet"}`}>Home</a>
             <a href="/today" onClick={(event) => navigate(event, "/today")} aria-current={pathname === "/today" ? "page" : undefined}
               className={`btn btn-sm ${pathname === "/today" ? "btn-ghost" : "btn-quiet"}`}>Today</a>
+            <a href="/tasks" onClick={(event) => navigate(event, "/tasks")} aria-current={pathname.startsWith("/tasks") ? "page" : undefined}
+              className={`btn btn-sm ${pathname.startsWith("/tasks") ? "btn-ghost" : "btn-quiet"}`}>Tasks</a>
             <a href="/projects" onClick={(event) => navigate(event, "/projects")} aria-current={pathname.startsWith("/projects") ? "page" : undefined}
               className={`btn btn-sm ${pathname.startsWith("/projects") ? "btn-ghost" : "btn-quiet"}`}>Projects</a>
             <a href="/ideas" onClick={(event) => navigate(event, "/ideas")} aria-current={pathname.startsWith("/ideas") ? "page" : undefined}
@@ -113,6 +125,9 @@ export default function App() {
             <button className="btn btn-ghost btn-sm">Search</button>
           </form>
           <div className="ml-auto flex items-center gap-1">
+            <button className="btn btn-quiet btn-sm" aria-haspopup="dialog" onClick={showShortcuts}>
+              <Keyboard size={16} aria-hidden="true" /> Shortcuts
+            </button>
             <AccentMenu />
             <ThemeSwitch />
           </div>
@@ -130,9 +145,9 @@ export default function App() {
           : /^\/ideas\/?$/.test(pathname) ? <IdeasPage onNavigate={navigateTo} />
           : project ? <ProjectPage key={project[1]} id={Number(project[1])} />
           : /^\/projects\/?$/.test(pathname) ? <ProjectsPage onNavigate={navigateTo} />
-          : <HomePage key="home" onFilter={navigateTo} />}
+          : <HomePage key="board" onFilter={navigateTo} />}
         <BuildInfo />
       </main>
-    </div></KeyboardLayer>
+    </div>}</KeyboardLayer>
   );
 }

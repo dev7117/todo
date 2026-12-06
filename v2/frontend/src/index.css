@@ -493,9 +493,6 @@ table, .tabular { font-variant-numeric: tabular-nums; }
   }
   .task-chip::before { inset-block: 11px; }
   .task-picker { height: 44px; }
-  /* Park help in the page footer so it cannot obscure a row while scrolling. */
-  #root:has(.keyboard-row) { position: relative; }
-  .frame:has(.keyboard-row) + button[aria-label="Keyboard shortcuts"] { position: absolute; }
 }
 .keyboard-dialog[open] {
   position: fixed;

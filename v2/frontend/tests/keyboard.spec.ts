@@ -41,7 +41,7 @@ test.beforeEach(async ({ page }) => {
     await route.fulfill({ json });
   });
   await page.route("**/health", (route) => route.fulfill({ json: { version: "test", schema_version: 6 } }));
-  await page.goto(new URL("today", server.resolvedUrls!.local[0]).href);
+  await page.goto(server.resolvedUrls!.local[0]);
   await expect(page.getByRole("button", { name: "Edit Draft" })).toBeVisible();
 });
 
@@ -52,6 +52,60 @@ async function command(page: Page, label: string) {
   await page.keyboard.type(label);
   await page.keyboard.press("Enter");
 }
+
+test("bookmarks open the linked task, filtered board, or Today", async ({ page }) => {
+  const base = page.url();
+  for (const [bookmark, destination] of [
+    ["/?task=1", "/tasks/1"],
+    ["/?q=Draft&task=1&project=1#saved", "/tasks/1?q=Draft&project=1#saved"],
+    ["/morning?task=1&status=todo#saved", "/tasks/1?status=todo#saved"],
+  ]) {
+    await page.goto(new URL(bookmark, base).href);
+    await expect(page).toHaveURL(new URL(destination, base).href);
+    await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Draft");
+  }
+  for (const filter of ["project=1&project=2", "done=all", "today=1", "subtasks=1", "cancelled=1", "q=Draft"]) {
+    const suffix = `?${filter}&view=saved#board`;
+    await page.goto(new URL("/" + suffix, base).href);
+    await expect(page).toHaveURL(new URL("/tasks" + suffix, base).href);
+    await expect(page.getByRole("group", { name: "Task board" })).toBeVisible();
+  }
+  for (const [bookmark, suffix] of [
+    ["/", ""], ["/?status=todo#saved", "?status=todo#saved"],
+    ["/morning", ""], ["/morning/?project=1#saved", "?project=1#saved"],
+  ]) {
+    await page.goto(new URL(bookmark, base).href);
+    await expect(page).toHaveURL(new URL("/today" + suffix, base).href);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
+  }
+  await expect(page.getByRole("navigation").getByRole("link")).toHaveText(["Today", "Tasks", "Projects", "Ideas", "Agents"]);
+});
+
+test("header and palette open contextual help, and hint dismissal survives reload", async ({ page }) => {
+  await expect(page).toHaveURL(/\/today$/);
+  const headerButton = page.getByRole("banner").getByRole("button", { name: "Shortcuts" });
+  await expect(headerButton).toBeInViewport();
+  await headerButton.click();
+  const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(help.getByRole("heading", { level: 3 })).toHaveText(["Navigate", "Tasks"]);
+  await expect(help.getByText("Ctrl K / Cmd K")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(headerButton).toBeFocused();
+  await command(page, "Open task list");
+  await expect(page).toHaveURL(/\/tasks$/);
+  await command(page, "Show keyboard shortcuts");
+  await expect(help.getByRole("heading", { level: 3 })).toHaveText(["Navigate", "Tasks", "Board"]);
+  await page.keyboard.press("Escape");
+  const hint = page.getByText("Press ? for shortcuts, Ctrl K for commands");
+  await expect(hint).toBeVisible();
+  await page.getByRole("button", { name: "Dismiss shortcut hint" }).click();
+  await page.reload();
+  await expect(page.getByRole("group", { name: "Task board" })).toBeVisible();
+  await expect(hint).toHaveCount(0);
+  await page.getByRole("link", { name: "Todo v2" }).click();
+  await expect(page).toHaveURL(/\/today$/);
+  await expect(hint).toHaveCount(0);
+});
 
 test("editing, composition, native selects and open dialogs own their keys", async ({ page }) => {
   const keys = "jkxsc/?";
@@ -99,7 +153,7 @@ test("editing, composition, native selects and open dialogs own their keys", asy
 });
 
 test("palette changes exactly the selected tasks and returns focus", async ({ page }) => {
-  await page.getByRole("link", { name: "Home" }).click();
+  await page.getByRole("link", { name: "Tasks", exact: true }).click();
   const card = (name: string) => page.getByRole("button", { name: new RegExp("^" + name + " ") });
   await card("Draft").focus();
   for (const key of ["x", "ArrowDown", "x", "s"]) await page.keyboard.press(key);
@@ -124,7 +178,7 @@ test("palette changes exactly the selected tasks and returns focus", async ({ pa
   await page.keyboard.press("Escape"); await page.keyboard.press("k");
   await command(page, "Add subtask");
   await expect(page.getByLabel("New subtask for Draft")).toBeFocused();
-  await page.getByRole("link", { name: "Home" }).click();
+  await page.getByRole("link", { name: "Tasks", exact: true }).click();
   await card("Review").focus();
   await command(page, "Quick add");
   await expect(page.getByLabel("New task", { exact: true })).toBeFocused();
@@ -145,7 +199,7 @@ test("a reloaded filter scopes commands and focus recovers when a task leaves th
 });
 
 test("board navigation and status moves keep focus on the card", async ({ page }) => {
-  await page.getByRole("link", { name: "Home" }).click();
+  await page.getByRole("link", { name: "Tasks", exact: true }).click();
   const card = (name: string) => page.getByRole("button", { name: new RegExp("^" + name + " ") });
   const first = card("Draft");
   await expect(first).toBeVisible();
@@ -167,14 +221,16 @@ test("board navigation and status moves keep focus on the card", async ({ page }
   await expect(page.getByRole("region", { name: "Planning" }).getByRole("button", { name: /^Draft / })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Draft");
-  await page.getByRole("link", { name: "Home" }).click();
+  await page.locator("main").focus();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/tasks$/);
   await expect(page.getByLabel("New task", { exact: true })).toBeEnabled();
   await page.keyboard.press("c"); await page.keyboard.type("Deliver books"); await page.keyboard.press("Enter");
   await expect(page.getByRole("region", { name: "Todo" }).getByRole("button", { name: /Deliver books/ })).toBeVisible();
 });
 
 test("board filters combine, survive reload and clear back to defaults", async ({ page }) => {
-  await page.getByRole("link", { name: "Home" }).click();
+  await page.getByRole("link", { name: "Tasks", exact: true }).click();
   const board = page.getByRole("group", { name: "Task board" });
   const done = board.getByRole("region", { name: "Done", exact: true });
   await expect(done.getByRole("button")).toHaveCount(1);
@@ -212,7 +268,7 @@ test("board filters combine, survive reload and clear back to defaults", async (
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(done.getByText("Nothing matches")).toBeVisible();
   await page.getByRole("button", { name: "Clear filters" }).click();
-  await expect(page).toHaveURL(new URL("/", url).href);
+  await expect(page).toHaveURL(new URL("/tasks", url).href);
   await expect(done.getByRole("button")).toHaveCount(1);
   await expect(board.getByText("Selected")).toHaveCount(0);
   await expect(board.getByText("Subtask of Draft")).toHaveCount(0);

@@ -86,8 +86,9 @@ for (const width of [1440, 390]) {
     }
     if (width === 390) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      expect((await box(page.getByRole("button", { name: "Keyboard shortcuts" }))).top)
-        .toBeGreaterThanOrEqual((await box(rows.last())).bottom);
+      const shortcuts = page.getByRole("banner").getByRole("button", { name: "Shortcuts" });
+      await expect(shortcuts).toBeInViewport();
+      expect((await box(shortcuts)).bottom).toBeLessThanOrEqual((await box(rows.first())).top);
     }
 
     // Today excludes completed tasks. Their shared row is visible on the project.
@@ -102,5 +103,8 @@ for (const width of [1440, 390]) {
       const edges = await controls.evaluateAll(elements => elements.map(el => el.getBoundingClientRect().left));
       expect(Math.max(...edges) - Math.min(...edges)).toBeLessThanOrEqual(1);
     }
+    await page.getByRole("link", { name: "Manage tasks" }).click();
+    await expect(page).toHaveURL(new URL("tasks", base).href);
+    await expect(page.getByRole("group", { name: "Task board" })).toBeVisible();
   });
 }

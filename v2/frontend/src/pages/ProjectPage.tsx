@@ -98,7 +98,7 @@ export default function ProjectPage({ id }: { id: number }) {
         </li>)}</ul> : <p className="p-4 text-sm text-muted">No linked ideas yet. <a data-app-link className="underline" href="/ideas">Browse ideas</a></p>}</div>
       </section>
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="section-title">Tasks</h2><a href="/" className="btn btn-quiet btn-sm">Manage tasks</a>
+        <h2 className="section-title">Tasks</h2><a href="/tasks" className="btn btn-quiet btn-sm">Manage tasks</a>
       </div>
       <section className="well" aria-label="Active project tasks">
         {project.tasks.some((t) => !isFinished(t)) ? <ul>{rows(project.tasks.filter((t) => !isFinished(t)))}</ul> :
