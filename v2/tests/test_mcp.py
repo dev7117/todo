@@ -87,7 +87,9 @@ def test_tool_surface(client):
     assert {t["name"] for t in tools} == READS | WRITES
     assert {t["name"] for t in tools if not t["annotations"]["readOnlyHint"]} == WRITES
     assert all(t["inputSchema"]["additionalProperties"] is False for t in tools)
-    assert next(t for t in tools if t["name"] == "get_overview")["description"] == "Todo tasks not already on Today"
+    assert next(t for t in tools if t["name"] == "get_overview")["description"] == (
+        "Start here for projects, today's open tasks, Todo tasks not already on Today, and open ideas."
+    )
     assert next(t for t in tools if t["name"] == "create_task")["description"] == "Capture an unassigned task in Todo"
     inputs = {t["name"]: set(t["inputSchema"]["properties"]) for t in tools}
     assert all({"area", "customer"} <= fields for fields in inputs.values())

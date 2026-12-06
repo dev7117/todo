@@ -72,13 +72,17 @@ export default function TaskBoard({ tasks, projects, navigate, refreshAfterMove 
   const [pending, setPending] = useState<Pick<Task, "id" | "status" | "completed_at"> | null>(null);
 
   useLayoutEffect(() => {
-    if (!scope || !dragged) return;
-    scope.dragging = true;
+    if (!scope) return;
     return () => { scope.dragging = false; };
-  }, [scope, dragged]);
+  }, [scope]);
+
+  function endDrag() {
+    if (scope) scope.dragging = false;
+    setDragged(null);
+  }
 
   async function drop({ active, over }: DragEndEvent) {
-    setDragged(null);
+    endDrag();
     const task = tasks.find((row) => row.id === active.id);
     const status = over?.id as Status | undefined;
     if (!task || !status || task.status === status || pending) return;
@@ -165,8 +169,11 @@ export default function TaskBoard({ tasks, projects, navigate, refreshAfterMove 
       </div>
     </div>
     <DndContext sensors={sensors} collisionDetection={columnUnderPointer}
-      onDragStart={({ active }) => setDragged(tasks.find((task) => task.id === active.id) ?? null)}
-      onDragCancel={() => setDragged(null)} onDragEnd={drop}>
+      onDragStart={({ active }) => {
+        if (scope) scope.dragging = true;
+        setDragged(tasks.find((task) => task.id === active.id) ?? null);
+      }}
+      onDragCancel={endDrag} onDragEnd={drop}>
     <div aria-label="Task board" role="group" className="grid auto-cols-[minmax(12rem,1fr)] grid-flow-col items-stretch gap-3 overflow-x-auto p-1 pb-4">
       {columns.map((status) => {
         const cards = groups.get(status) ?? [];

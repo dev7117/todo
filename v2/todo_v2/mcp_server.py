@@ -154,7 +154,7 @@ def build_server(db_path: Path, local_date: Callable[[], str], agents: AgentWork
 
     @tool(READ)
     def get_overview(area: Area = "personal", customer: Customer | None = None) -> dict[str, Any]:
-        """Todo tasks not already on Today"""
+        """Start here for projects, today's open tasks, Todo tasks not already on Today, and open ideas."""
         rows = tasks.read_tasks(db_path, local_date())
         groups = {
             "projects": list_projects(),
