@@ -20,7 +20,8 @@ async function open(page: Page, response: Response | Promise<Response>, path = "
   await page.route("**/api/**", async route => {
     const path = new URL(route.request().url()).pathname;
     const tasks = ["Pack supplies", "Check proofs", "Later"].map((title, i) =>
-      ({ id: i + 1, title, status: "todo", notes: "", is_today: i < 2, project_id: null, parent_id: null }));
+      ({ id: i + 1, title, status: "todo", notes: "", today_on: i < 2 ? "2026-12-04" : null,
+        is_today: i < 2, project_id: null, parent_id: null }));
     const json = path === "/api/briefing/morning" ? await response : path === "/api/tasks" ? tasks
       : path === "/api/alarm" ? { status: "ok", states: normalAlarm, next_day: "tomorrow" }
       : path === "/api/agent-work" ? { waiting_on_dev: [] } : [];
@@ -104,6 +105,20 @@ test("a failed Todo refresh keeps the previous Briefing snapshot", async ({ page
   await expect(story).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(notice).toHaveCount(0);
+});
+
+test("one click clears the pressed Today toggle on a carried task", async ({ page }) => {
+  await open(page, { status: "ok", payload: fixture });
+  const toggle = page.getByRole("button", { name: "Today for Pack supplies" });
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await page.route("**/api/tasks/1", route => route.fulfill({ json: {
+    id: 1, title: "Pack supplies", status: "todo", project_id: null, parent_id: null, today_on: null, is_today: false,
+  } }));
+  const patch = page.waitForRequest(req => req.method() === "PATCH" && req.url().endsWith("/api/tasks/1"));
+  await toggle.click();
+  expect((await patch).postDataJSON()).toEqual({ today: false });
+  await expect(toggle).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Today for Check proofs" })).toBeVisible();
 });
 
 test("quick add schedules the new task for Today", async ({ page }) => {

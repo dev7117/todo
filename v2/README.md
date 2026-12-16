@@ -268,8 +268,10 @@ date; tests inject UTC instants, including local midnight. `POST /api/tasks` and
 `PATCH /api/tasks/{id}` accept strict boolean `today`: true sets the server's
 current date, false clears it. Each changed date records `today_on` history in
 the same transaction. Responses expose the stored date and read-time `is_today`.
-`GET /api/tasks/today` includes only today's unfinished, non-cancelled tasks.
-Old dates drop off at read time only, with no clearing write or background job.
+`is_today` is true when `today_on` is set to the current local date or earlier.
+`GET /api/tasks/today` excludes done and cancelled tasks. Unfinished tasks stay
+on Today across local midnights until unmarked. Closing a task preserves its
+mark, so reopening it puts it back on Today unless the mark was cleared.
 The Today page refreshes when reopened or the window regains focus.
 
 The Tasks and Today add boxes are title-only quick add using `POST /api/tasks`.

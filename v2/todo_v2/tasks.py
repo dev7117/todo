@@ -74,11 +74,16 @@ class History(BaseModel):
     new_value: str | None
 
 
+def task_from_row(row, day: str) -> dict:
+    today_on = row["today_on"]
+    return {**dict(row), "is_today": today_on is not None and today_on <= day}
+
+
 def get_task(conn, task_id: int, day: str) -> dict:
     row = conn.execute(f"SELECT {TASK_COLUMNS} FROM tasks WHERE id = ?", (task_id,)).fetchone()
     if row is None:
         raise HTTPException(404, "Task not found")
-    return {**dict(row), "is_today": row["today_on"] == day}
+    return task_from_row(row, day)
 
 
 def record(conn, task_id, stamp, field, old, new):
@@ -97,14 +102,14 @@ def read_tasks(db_path: Path, day: str, *, status: list[Status] | None = None, t
     elif not include_closed:
         clauses.append("status NOT IN ('done', 'cancelled')")
     if today is not None:
-        clauses.append("today_on IS ?" if today else "today_on IS NOT ?")
+        clauses.append("today_on <= ?" if today else "(today_on IS NULL OR today_on > ?)")
         params.append(day)
     if project_id is not None:
         clauses.append("project_id = ?")
         params.append(project_id)
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
     with closing(connect(db_path)) as conn:
-        return [{**dict(row), "is_today": row["today_on"] == day} for row in conn.execute(
+        return [task_from_row(row, day) for row in conn.execute(
             f"SELECT {TASK_COLUMNS} FROM tasks" + where + " ORDER BY status IN ('done', 'cancelled'), id LIMIT ?", (*params, limit)
         )]
 
@@ -196,12 +201,7 @@ def router(db_path: Path, local_date: Callable[[], str]) -> APIRouter:
 
     @api.get("/today", response_model=list[Task])
     def today_tasks():
-        # A read only: never clear yesterday's stored date or write audit history.
-        with closing(connect(db_path)) as conn:
-            return [{**dict(row), "is_today": True} for row in conn.execute(
-                f"SELECT {TASK_COLUMNS} FROM tasks WHERE today_on = ? AND status NOT IN ('done', 'cancelled') ORDER BY id",
-                (local_date(),),
-            )]
+        return read_tasks(db_path, local_date(), today=True, include_closed=False)
 
     @api.post("", status_code=201, response_model=Task)
     def create_task(body: CreateTask):

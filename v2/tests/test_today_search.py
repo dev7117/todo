@@ -69,7 +69,8 @@ def test_quick_add_and_today_history(client):
 
 
 def test_today_read_boundary_never_clears_or_writes(client, cfg, clock):
-    yesterday = add(client, "Yesterday's planning", today=True)
+    yesterday = add(client, "Print workshop flyers", today=True)
+    unmarked = add(client, "Order name tags")
     clock[0] += timedelta(days=1)
     today = add(client, "Prepare chairs", today=True)
     done = add(client, "Confirm room", today=True)
@@ -80,15 +81,38 @@ def test_today_read_boundary_never_clears_or_writes(client, cfg, clock):
     tomorrow = add(client, "Send the recap", today=True)
     clock[0] -= timedelta(days=1)
     with closing(connect(cfg.db_path)) as conn:
-        before = [tuple(row) for row in conn.execute("SELECT * FROM tasks ORDER BY id")]
-        history = [tuple(row) for row in conn.execute("SELECT * FROM task_history ORDER BY id")]
-    assert [row["id"] for row in client.get("/api/tasks/today").json()] == [today["id"]]
-    assert yesterday["today_on"] == "2026-11-27" and tomorrow["today_on"] == "2026-11-29"
-    with closing(connect(cfg.db_path)) as conn:
-        assert [tuple(row) for row in conn.execute("SELECT * FROM tasks ORDER BY id")] == before
-        assert [tuple(row) for row in conn.execute("SELECT * FROM task_history ORDER BY id")] == history
-    clock[0] += timedelta(minutes=1)  # Detroit midnight, with no server restart.
-    assert [row["id"] for row in client.get("/api/tasks/today").json()] == [tomorrow["id"]]
+        before = conn.serialize()
+        assert client.get("/api/tasks/today").json() == [yesterday, today]
+        tasks = {row["id"]: row for row in client.get("/api/tasks").json()}
+        assert tasks[unmarked["id"]]["is_today"] is False
+        assert tasks[tomorrow["id"]]["is_today"] is False
+        clock[0] += timedelta(minutes=1)  # Detroit midnight, with no server restart.
+        assert client.get("/api/tasks/today").json() == [yesterday, today, tomorrow]
+        assert conn.serialize() == before
+
+
+def test_today_carries_until_cleared_or_closed(client, clock):
+    task = add(client, today=True)
+    path = f'/api/tasks/{task["id"]}'
+    for days in (1, 4):
+        clock[0] += timedelta(days=days)
+        assert client.get("/api/tasks").json() == [task]
+        assert client.get("/api/tasks/today").json() == [task]
+
+    for status in ("done", "cancelled"):
+        closed = client.patch(path, json={"status": status}).json()
+        assert closed["today_on"] == task["today_on"]
+        assert client.get("/api/tasks/today").json() == []
+        reopened = client.post(path + "/reopen").json()
+        assert reopened["is_today"] is True
+        assert client.get("/api/tasks/today").json() == [reopened]
+
+    cleared = client.patch(path, json={"today": False}).json()
+    assert cleared["today_on"] is None and not cleared["is_today"]
+    assert client.get("/api/tasks/today").json() == []
+    clock[0] += timedelta(days=1)
+    assert client.get("/api/tasks").json() == [cleared]
+    assert client.get("/api/tasks/today").json() == []
 
 
 def test_configured_timezone_and_project_today_fields(cfg, clock, monkeypatch):
@@ -99,6 +123,7 @@ def test_configured_timezone_and_project_today_fields(cfg, clock, monkeypatch):
         assert task["today_on"] == "2026-11-28"
         project = client.post("/api/projects", json={"title": "Workshop"}).json()
         client.patch(f'/api/tasks/{task["id"]}', json={"project_id": project["id"]})
+        clock[0] += timedelta(days=3)
         detail = client.get(f'/api/projects/{project["id"]}').json()
         assert detail["tasks"][0]["is_today"] is True
 

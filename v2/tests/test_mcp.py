@@ -3,6 +3,7 @@ import json
 import secrets
 from contextlib import closing
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -25,11 +26,16 @@ def settings(tmp_path):
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
+def clock():
+    return [datetime(2026, 11, 28, 4, 59, tzinfo=timezone.utc)]
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch, clock):
     monkeypatch.setenv("API_TOKEN", secrets.token_urlsafe())
-    cfg = settings(tmp_path)
+    cfg = replace(settings(tmp_path), timezone="America/Detroit")
     assert cfg.api_token and cfg.api_token not in repr(cfg)
-    with TestClient(create_app(cfg)) as web:
+    with TestClient(create_app(cfg, clock=lambda: clock[0])) as web:
         web.headers.update({**ACCEPT, "Authorization": f"Bearer {cfg.api_token}"})
         yield web
 
@@ -181,6 +187,23 @@ def test_writes_and_reads(client, monkeypatch):
 
     monkeypatch.setattr(AgentWork, "refresh", forbidden_poll)
     assert call(client, "list_agent_work") == client.get("/api/agent-work").json()
+
+
+def test_today_carryover_and_complement(client, clock):
+    marked = client.post("/api/tasks", json={"title": "Print trail maps", "today": True}).json()
+    unmarked = client.post("/api/tasks", json={"title": "Book a campsite"}).json()
+    clock[0] += timedelta(days=7)
+    future = client.post("/api/tasks", json={"title": "Pack lunch", "today": True}).json()
+    clock[0] -= timedelta(days=7)
+
+    for advance in (timedelta(minutes=1), timedelta(days=4)):
+        clock[0] += advance
+        assert call(client, "get_task", task_id=marked["id"]) == marked
+        assert call(client, "list_tasks", today=True) == [marked]
+        others = [unmarked, {**future, "is_today": False}]
+        assert call(client, "list_tasks", today=False) == others
+        overview = call(client, "get_overview")
+        assert overview["today"] == [marked] and overview["todo"] == others
 
 
 def test_task_and_project_filters(client):
