@@ -138,7 +138,7 @@ def test_bar_carries_unfinished_today_only(client, clock):
     clock[0] += timedelta(days=2)
     add(client, "Turn the pots !t")
     clock[0] -= timedelta(days=1)
-    assert client.get("/api/tasks/today").json() == []
+    assert [t["id"] for t in client.get("/api/tasks/today").json()] == [old["id"]]
     for _ in range(2):
         assert [t["id"] for t in bar(client)["tasks"]] == [old["id"]]
 
