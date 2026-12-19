@@ -33,7 +33,9 @@ test.beforeEach(async ({ page }) => {
     const path = new URL(req.url()).pathname;
     let json: unknown = [];
     if (path === "/api/tasks" && req.method() === "POST") {
-      const task = seed(tasks.length + 1, req.postDataJSON().title);
+      const { title, today, parent_id } = req.postDataJSON();
+      const task = seed(tasks.length + 1, title, "todo", !!today);
+      task.parent_id = parent_id ?? null;
       tasks.push(task); json = task;
     } else if (path === "/api/tasks") json = tasks;
     else if (path === "/api/projects") json = projects;
@@ -73,7 +75,7 @@ test("bookmarks open the linked task, filtered board, or Today", async ({ page }
   ]) {
     await page.goto(new URL(bookmark, base).href);
     await expect(page).toHaveURL(new URL(destination, base).href);
-    await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Draft");
+    await expect(page.getByRole("heading", { name: "Draft", exact: true })).toBeVisible();
   }
   for (const filter of ["project=1&project=2", "done=all", "today=1", "subtasks=1", "cancelled=1", "q=Draft"]) {
     const suffix = `?${filter}&view=saved#board`;
@@ -189,7 +191,7 @@ test("palette changes exactly the selected tasks and returns focus", async ({ pa
   await page.keyboard.press("Escape"); await page.keyboard.press("k");
   await command(page, "Add subtask");
   await expect(page.getByLabel("New subtask for Draft")).toBeFocused();
-  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await card("Review").focus();
   await command(page, "Quick add");
   await expect(page.getByLabel("New task", { exact: true })).toBeFocused();
@@ -231,7 +233,7 @@ test("board navigation and status moves keep focus on the card", async ({ page }
   await first.dispatchEvent("keydown", { key: "l", isComposing: true });
   await expect(page.getByRole("region", { name: "Planning" }).getByRole("button", { name: /^Draft / })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Draft");
+  await expect(page.getByRole("heading", { name: "Draft", exact: true })).toBeVisible();
   await page.locator("main").focus();
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/\/tasks$/);

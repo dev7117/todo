@@ -6,7 +6,7 @@
    Design tokens. Neutral, restrained, tool-like: one quiet canvas, hairline
    surfaces, a single customizable accent, and motion that only ever confirms
    what the user just did. RGB triplets so Tailwind can apply alpha.
-   `.dark` on <html> selects dark; the accent pair is overridden at runtime
+   `.dark` on <html> selects dark; the accent palette is overridden at runtime
    from Settings (see theme.tsx).
    ========================================================================== */
 :root {
@@ -19,8 +19,14 @@
   --c-faint: 143 143 143;
   --line: rgba(0, 0, 0, 0.12);  /* interactive hairlines (inputs, buttons)    */
   --edge: rgba(0, 0, 0, 0.08);  /* passive hairlines (cards, dividers)        */
-  --c-accent: 79 110 247;      /* overridden from Settings                    */
-  --c-accent-ink: 255 255 255;
+  /* Accent roles for the default Blue. theme.tsx recomputes them per preset and
+     mode: fill + ink for filled controls, text for small accent labels (4.5:1+
+     on the canvas and on subtle), subtle for tints, ring for focus/selection. */
+  --c-accent-fill: 79 110 247;
+  --c-accent-ink: 0 0 0;
+  --c-accent-text: 65 90 203;
+  --c-accent-subtle: 233 236 250;
+  --c-accent-ring: 79 110 247;
   --c-danger: 220 38 38;
   --c-success: 21 128 61;
   --c-warning: 180 83 9;
@@ -43,6 +49,9 @@
   --c-faint: 112 112 112;
   --line: rgba(255, 255, 255, 0.13);
   --edge: rgba(255, 255, 255, 0.075);
+  --c-accent-fill: 102 129 248;
+  --c-accent-text: 119 143 249;
+  --c-accent-subtle: 32 38 63;
   --c-danger: 248 113 113;
   --c-success: 74 222 128;
   --c-warning: 250 204 21;
@@ -70,17 +79,17 @@ body {
 
 /* Focus: a soft accent ring for keyboard users only. */
 :focus-visible {
-  outline: 2px solid rgb(var(--c-accent));
+  outline: 2px solid rgb(var(--c-accent-ring));
   outline-offset: 2px;
   border-radius: 6px;
 }
 
-::selection { background-color: rgb(var(--c-accent) / 0.28); }
+::selection { background-color: rgb(var(--c-accent-ring) / 0.28); }
 
 input[type="checkbox"],
 input[type="radio"],
 input[type="range"],
-progress { accent-color: rgb(var(--c-accent)); }
+progress { accent-color: rgb(var(--c-accent-fill)); }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -144,7 +153,7 @@ table, .tabular { font-variant-numeric: tabular-nums; }
   .btn-icon { padding-inline: 0; width: 32px; }
 
   .btn-primary {
-    background: rgb(var(--c-accent));
+    background: rgb(var(--c-accent-fill));
     color: rgb(var(--c-accent-ink));
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(0 0 0 / 0.12);
   }
@@ -170,7 +179,7 @@ table, .tabular { font-variant-numeric: tabular-nums; }
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .btn-primary:hover { background: rgb(var(--c-accent) / 0.88); }
+    .btn-primary:hover { box-shadow: inset 0 0 0 2px rgb(var(--c-accent-ink) / 0.24); }
     .btn-ghost:hover { background: rgb(var(--c-fg) / 0.05); border-color: rgb(var(--c-fg) / 0.2); }
     .btn-quiet:hover { background: rgb(var(--c-fg) / 0.06); color: rgb(var(--c-fg)); }
     .btn-danger:hover { background: rgb(var(--c-danger) / 0.1); }
@@ -198,7 +207,7 @@ table, .tabular { font-variant-numeric: tabular-nums; }
     overflow-wrap: anywhere;
   }
   .tag > svg { flex-shrink: 0; }
-  .tag-accent { background: rgb(var(--c-accent) / 0.14); color: rgb(var(--c-accent)); }
+  .tag-accent { background: rgb(var(--c-accent-subtle)); color: rgb(var(--c-accent-text)); }
   .tag-success { background: rgb(var(--c-success) / 0.12); color: rgb(var(--c-success)); }
   .tag-warning { background: rgb(var(--c-warning) / 0.14); color: rgb(var(--c-warning)); }
   .tag-danger { background: rgb(var(--c-danger) / 0.12); color: rgb(var(--c-danger)); }
@@ -291,8 +300,8 @@ table, .tabular { font-variant-numeric: tabular-nums; }
   .field:focus,
   .field:focus-visible {
     outline: none;
-    border-color: rgb(var(--c-accent));
-    box-shadow: 0 0 0 3px rgb(var(--c-accent) / 0.2);
+    border-color: rgb(var(--c-accent-ring));
+    box-shadow: 0 0 0 3px rgb(var(--c-accent-ring) / 0.2);
   }
   @media (hover: hover) and (pointer: fine) {
     .field:hover:not(:focus) { border-color: rgb(var(--c-fg) / 0.24); }
@@ -344,10 +353,10 @@ table, .tabular { font-variant-numeric: tabular-nums; }
   .md a:hover { text-decoration-color: rgb(var(--c-fg)); }
   /* @mentions: the person's name as a quiet accent chip (the "@" before it stays as text). */
   .md a.mention {
-    text-decoration: none; color: rgb(var(--c-accent)); font-weight: 500;
-    background: rgb(var(--c-accent) / 0.1); border-radius: 5px; padding: 0 4px;
+    text-decoration: none; color: rgb(var(--c-accent-text)); font-weight: 500;
+    background: rgb(var(--c-accent-subtle)); border-radius: 5px; padding: 0 4px;
   }
-  .md a.mention:hover { background: rgb(var(--c-accent) / 0.18); }
+  .md a.mention:hover { text-decoration: underline; }
   .md code { font-size: 0.8125rem; padding: 1px 5px; border-radius: 5px; background: rgb(var(--c-fg) / 0.06); }
   .md strong { font-weight: 600; }
   .md a.md-image { display: inline-block; text-decoration: none; border-radius: 8px; overflow: hidden; border: 1px solid var(--edge); }
@@ -476,10 +485,10 @@ table, .tabular { font-variant-numeric: tabular-nums; }
   .task-summary:hover { background: rgb(var(--c-fg) / 0.035); }
 }
 .keyboard-row:has(.task-edit:focus-visible), .keyboard-row[data-selected] {
-  box-shadow: inset 3px 0 rgb(var(--c-accent));
-  background-color: rgb(var(--c-accent) / 0.05);
+  box-shadow: inset 3px 0 rgb(var(--c-accent-ring));
+  background-color: rgb(var(--c-accent-ring) / 0.05);
 }
-.keyboard-row[data-selected] { background-color: rgb(var(--c-accent) / 0.10); }
+.keyboard-row[data-selected] { background-color: rgb(var(--c-accent-subtle)); }
 .task-edit:focus-visible { outline: none; }
 
 @media (max-width: 639px) {
@@ -507,4 +516,58 @@ table, .tabular { font-variant-numeric: tabular-nums; }
   @media (pointer: coarse) {
     .filter-toolbar :is(button, input, select) { min-height: 44px; }
   }
+}
+
+.app-bar { padding-top: env(safe-area-inset-top); }
+.bottom-nav {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: 4px env(safe-area-inset-right) calc(4px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  background: rgb(var(--c-panel));
+  border-top: 1px solid var(--edge);
+}
+.notice {
+  position: fixed;
+  z-index: 45;
+  left: 1rem;
+  bottom: 1rem;
+  max-width: calc(100vw - 2rem);
+}
+@media (max-width: 1023px) {
+  html { scroll-padding-block: calc(64px + env(safe-area-inset-top)) calc(72px + env(safe-area-inset-bottom)); }
+  .frame > main { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
+  .notice { bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .app-bar button, .app-bar .field, .filter-toolbar :is(button, input, select),
+  .composer :is(button, input), .task-detail :is(button, .field, summary), .view-switch button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .app-bar .filter-tab { justify-content: center; }
+}
+
+html:has(.task-detail[open]) { overflow: hidden; }
+.task-detail {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: rgb(var(--c-panel));
+  color: rgb(var(--c-fg));
+}
+.task-detail::backdrop { background: rgb(0 0 0 / 0.42); }
+@media (min-width: 1024px) {
+  .task-detail { width: min(40rem, 55vw); border-left: 1px solid var(--line); box-shadow: var(--shadow-pop); }
+}
+@media (max-width: 1023px) {
+  .today-cards h2 { font-size: 0.875rem; }
+  .today-cards h2 button { min-height: 44px; }
 }

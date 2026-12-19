@@ -1,9 +1,10 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api, type Idea, ideaStatuses } from "../lib/ideas";
 import { useTaskList } from "../lib/taskKeyboard";
+import TaskComposer from "../components/TaskComposer";
 import TaskRow from "../components/TaskRow";
 import ProjectProgress from "../components/ProjectProgress";
-import { type Project, type ProjectDetail, type ProjectStatus, projectRequest, projectStatuses } from "../lib/projects";
+import { isOpenProject, type Project, type ProjectDetail, type ProjectStatus, projectRequest, projectStatuses } from "../lib/projects";
 import { isFinished, request, type Task, taskTree } from "../lib/tasks";
 
 export default function ProjectPage({ id }: { id: number }) {
@@ -98,11 +99,12 @@ export default function ProjectPage({ id }: { id: number }) {
         </li>)}</ul> : <p className="p-4 text-sm text-muted">No linked ideas yet. <a data-app-link className="underline" href="/ideas">Browse ideas</a></p>}</div>
       </section>
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="section-title">Tasks</h2><a href="/tasks" className="btn btn-quiet btn-sm">Manage tasks</a>
+        <h2 className="section-title">Tasks</h2><a data-app-link href={`/tasks?project=${id}`} className="btn btn-quiet btn-sm">Manage tasks</a>
       </div>
+      {isOpenProject(project) && <TaskComposer project={project} visible={task => task.project_id === id} onAdd={() => void load()} />}
       <section className="well" aria-label="Active project tasks">
         {project.tasks.some((t) => !isFinished(t)) ? <ul>{rows(project.tasks.filter((t) => !isFinished(t)))}</ul> :
-          <p className="p-5 text-sm text-muted">No active tasks. Assign tasks from the Tasks page.</p>}
+          <p className="p-5 text-sm text-muted">No active tasks.</p>}
       </section>
       {project.tasks.some(isFinished) && <details className="well mt-6">
         <summary className="cursor-pointer p-4 font-medium">Done and cancelled ({project.tasks.filter(isFinished).length})</summary>

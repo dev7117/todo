@@ -202,7 +202,7 @@ export default function AgentsPage({ work }: { work: ReturnType<typeof useAgentW
     <div className="anim-fade">
       <header className="mb-8 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="page-title">Agents</h1>
+          <h1 className="page-title max-lg:hidden">Agents</h1>
           <p className="mt-1 text-muted">Bots active in the last 30 days, their tasks and open pull requests.</p>
           {data?.configured && <p className="mt-2 text-xs text-faint" role="status">Last updated {ago(data.last_updated_at, now)}</p>}
         </div>

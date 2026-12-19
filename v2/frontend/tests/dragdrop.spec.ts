@@ -181,6 +181,7 @@ for (const [device, viewport] of [
 
   test("the grip moves the card and a plain swipe scrolls the board", async ({ page }) => {
     const patches = await openBoard(page);
+    await page.getByRole("button", { name: "Board", exact: true }).click();
     const board = page.getByRole("group", { name: "Task board" });
     await card(page).scrollIntoViewIfNeeded();
     const client = await page.context().newCDPSession(page);
