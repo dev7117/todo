@@ -100,7 +100,7 @@ export default function TaskDetail({ task, tasks, projects, onChange, onAdd, clo
               <button className="btn btn-icon btn-quiet" aria-label="Edit title" disabled={!!editing} onClick={() => setEditing("title")}><Pencil size={16} /></button>
             </>}
           </div>
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_auto] items-end gap-2">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_auto] items-end gap-2">
             <label className="eyebrow">Status
               <select className="field field-sm mt-1 w-full truncate" value={task.status} disabled={busy} onChange={e => void change({ status: e.target.value })}>
                 {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
