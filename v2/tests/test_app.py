@@ -65,3 +65,25 @@ def test_spa_serves_index_assets_and_404s_unknown_api(cfg: config.Config) -> Non
         assert "<title>Todo</title>" in client.get("/some/client/route").text
         assert client.get("/assets/app.js").text == "console.log('v2')"
         assert client.get("/api/nope").status_code == 404
+
+
+def test_icons_and_manifest_are_served_as_files_not_the_spa(cfg: config.Config) -> None:
+    dist = cfg.frontend_dist
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+    for name in ("apple-touch-icon.png", "icon-192.png", "icon-512.png", "favicon-32x32.png"):
+        (dist / name).write_bytes(png)
+    (dist / "favicon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+    (dist / "manifest.webmanifest").write_text('{"name": "Todo"}')
+
+    with TestClient(create_app(cfg)) as client:  # no Authorization header: these are public
+        for name in ("apple-touch-icon.png", "icon-192.png", "icon-512.png", "favicon-32x32.png"):
+            response = client.get(f"/{name}")
+            assert response.status_code == 200
+            assert response.headers["content-type"] == "image/png"
+            assert response.content == png
+        svg = client.get("/favicon.svg")
+        assert svg.status_code == 200 and svg.headers["content-type"].startswith("image/svg+xml")
+        manifest = client.get("/manifest.webmanifest")
+        assert manifest.status_code == 200
+        assert manifest.headers["content-type"].startswith("application/manifest+json")
+        assert manifest.json() == {"name": "Todo"}
