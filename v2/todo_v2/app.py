@@ -105,6 +105,11 @@ def create_app(cfg: config.Config | None = None, *, agent_work: AgentWork | None
     return app
 
 
+# Types the platform's mimetypes table may not know. A manifest served as
+# octet-stream is ignored by browsers.
+_MEDIA_TYPES = {".webmanifest": "application/manifest+json"}
+
+
 def _mount_frontend(app: FastAPI, dist: Path) -> None:
     if (dist / "assets").exists():
         app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
@@ -115,7 +120,7 @@ def _mount_frontend(app: FastAPI, dist: Path) -> None:
             return JSONResponse(status_code=404, content={"detail": "Not found"})
         file = (dist / full_path).resolve()
         if full_path and file.is_file() and dist.resolve() in file.parents:
-            return FileResponse(file)
+            return FileResponse(file, media_type=_MEDIA_TYPES.get(file.suffix))
         index = dist / "index.html"
         if index.exists():
             return FileResponse(index, headers={"Cache-Control": "no-cache"})
