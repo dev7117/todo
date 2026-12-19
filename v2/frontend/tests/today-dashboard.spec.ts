@@ -329,14 +329,15 @@ for (const width of [1440, 390]) test(`Today and Briefing alignment at ${width}p
   }
 });
 
-test("phone stacks Today heading, Alarm, Meetings, task list and Briefing in reading order", async ({ page }) => {
+test("phone puts Quick Add above compact summaries, active tasks and Briefing", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, { status: "ok", payload: fixture });
   const regions = [
     page.getByRole("heading", { name: "Today", exact: true }),
+    page.getByLabel("New task"),
     page.getByRole("region", { name: "Alarm", exact: true }),
     page.getByRole("region", { name: "Meetings", exact: true }),
-    page.getByLabel("New task"),
+    page.getByRole("button", { name: /Decisions/, expanded: false }),
     page.getByRole("region", { name: "Active tasks" }),
     page.getByRole("complementary", { name: "Briefing news" }),
   ];

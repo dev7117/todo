@@ -45,7 +45,9 @@ test("board and editor show, validate and clear task attribution", async ({ page
   await expect(card("Trace the keel").getByRole("img", { name: "Uses alpha", exact: true })).toHaveText("alpha");
   await expect(card("Wind the reel").getByRole("img")).toHaveCount(0);
   await card("Wind the reel").click();
+  await page.getByText("History", { exact: true }).click();
   await expect(page.getByRole("region", { name: "History for Wind the reel" })).toContainText("Bot: quill → Empty");
+  await page.getByText("Bot attribution").click();
   const bot = page.getByRole("textbox", { name: "Bot", exact: true });
   const model = page.getByRole("textbox", { name: "Model", exact: true });
   for (const field of [bot, model]) {
