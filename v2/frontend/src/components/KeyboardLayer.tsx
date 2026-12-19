@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { isOpenProject } from "../lib/projects";
+import TaskComposer from "./TaskComposer";
 import { X } from "lucide-react";
 import { composing, type KeyboardRow, type KeyboardScope, shortcutBlocked, TaskKeyboard, visibleRows } from "../lib/taskKeyboard";
 import { request, statuses, type Status } from "../lib/tasks";
@@ -22,7 +23,7 @@ const shortcutGroups = {
   Board: [["h / l · ← / →", "Move card one column"], ["[ / ]", "Focus adjacent column"]],
 };
 
-export default function KeyboardLayer({ children, navigate }: { children: (showShortcuts: () => void) => ReactNode; navigate: (to: string) => void }) {
+export default function KeyboardLayer({ children, navigate, focusSearch }: { focusSearch: () => void; children: (showShortcuts: () => void) => ReactNode; navigate: (to: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const origin = useRef<HTMLElement | null>(null);
@@ -60,9 +61,6 @@ export default function KeyboardLayer({ children, navigate }: { children: (showS
     flushSync(() => { setMode(null); setBusy(false); });
     restore(origin.current);
   }
-  function focusSearch() {
-    document.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
-  }
   function create() {
     const input = document.querySelector<HTMLInputElement>('input[aria-label="New task"]:enabled');
     if (input) {
@@ -79,7 +77,7 @@ export default function KeyboardLayer({ children, navigate }: { children: (showS
     close();
     run(row);
   }
-  async function apply(body: object, label: string, moving?: KeyboardRow) {
+  async function apply(body: { status?: string; today?: boolean; project_id?: number | null }, label: string, moving?: KeyboardRow) {
     if (busy) return;
     setBusy(true); setError("");
     const rows = moving ? [moving] : targets.current;
@@ -88,6 +86,11 @@ export default function KeyboardLayer({ children, navigate }: { children: (showS
       const results = await Promise.allSettled(rows.map(({ task }) => request(`/${task.id}`, "PATCH", body)));
       await list?.refresh();
       const failures = rows.filter((_, index) => results[index].status === "rejected");
+      const undo = list?.removed && (body.today === false || body.status === "done" || body.status === "cancelled");
+      if (undo) {
+        const changed = rows.filter((_, index) => results[index].status === "fulfilled");
+        if (changed.length) list.removed?.(changed.map(row => row.task), body.today === false ? "today" : "status");
+      }
       if (moving) {
         flushSync(() => setBusy(false));
         if (document.activeElement === document.body || document.activeElement === moving.button) restore(moving.button);
@@ -100,25 +103,14 @@ export default function KeyboardLayer({ children, navigate }: { children: (showS
         return;
       }
       close();
-      setNotice(`${label} · ${rows.length} ${rows.length === 1 ? "task" : "tasks"}`);
+      if (!undo) setNotice(`${label} · ${rows.length} ${rows.length === 1 ? "task" : "tasks"}`);
     } catch (err) { setError((err as Error).message); }
     finally { setBusy(false); }
   }
-  async function add() {
-    if (busy || !query.trim()) return;
-    setBusy(true); setError("");
-    try {
-      await request("", "POST", { title: query.trim(), ...(location.pathname === "/today" ? { today: true } : {}) });
-      await scope.list?.refresh();
-      close(); setNotice("Task created");
-    } catch (err) { setError((err as Error).message); }
-    finally { setBusy(false); }
-  }
-
   useLayoutEffect(() => {
     if (!mode) return;
     if (!dialog.current?.open) dialog.current?.showModal();
-    (search.current ?? dialog.current?.querySelector("button"))?.focus();
+    (search.current ?? dialog.current?.querySelector("input") ?? dialog.current?.querySelector("button"))?.focus();
   }, [mode]);
 
   useLayoutEffect(() => {
@@ -222,7 +214,7 @@ export default function KeyboardLayer({ children, navigate }: { children: (showS
 
   return <TaskKeyboard.Provider value={scope}>
     {children(() => open("help"))}
-    <div role="status" className={notice ? "popover fixed bottom-4 left-4 z-30 px-4 py-2 text-sm" : "sr-only"}>{notice}</div>
+    <div role="status" className={notice ? "popover notice px-4 py-2 text-sm" : "sr-only"}>{notice}</div>
     <dialog ref={dialog} className="keyboard-dialog popover" aria-labelledby="keyboard-title"
       onCancel={(event) => { event.preventDefault(); if (!busy) close(); }}
       onKeyDown={(event) => {
@@ -245,7 +237,7 @@ export default function KeyboardLayer({ children, navigate }: { children: (showS
           options[event.key === "ArrowDown" ? (i + 1) % options.length : (i <= 0 ? options.length - 1 : i - 1)].focus();
         } else if (event.key === "Enter" && event.target === search.current) {
           event.preventDefault();
-          if (mode === "create") void add(); else matches[0]?.run();
+          matches[0]?.run();
         }
       }}>
       {mode && <>
@@ -260,15 +252,16 @@ export default function KeyboardLayer({ children, navigate }: { children: (showS
               <div key={key} className="flex items-center justify-between gap-3 py-1.5 text-sm">
                 <dt>{label}</dt><dd><kbd className="tag">{key}</kbd></dd>
               </div>)}</dl>
-          </section>) : <>
+          </section>) : mode === "create" ? <TaskComposer dialog today={location.pathname === "/today"} onBusy={setBusy} onAdd={() => {
+            close(); setNotice("Task created");
+          }} /> : <>
           {(mode === "project" || mode === "status" || (mode === "commands" && rows.length > 0)) &&
             <p className="mb-3 text-sm text-muted">{rows.length === 1 ? rows[0].task.title : `${rows.length} tasks selected`}</p>}
-          <input ref={search} className="field mb-2 w-full" aria-label={mode === "create" ? "Task title" : "Filter choices"}
-            placeholder={mode === "create" ? "Task title…" : "Type to filter…"} value={query} readOnly={busy} onChange={(e) => setQuery(e.target.value)} />
-          {mode === "create" ? <button className="btn btn-primary" disabled={busy || !query.trim()} onClick={() => void add()}>Add task</button> :
-            <div className="space-y-1">{matches.map(({ id, label, run }) =>
+          <input ref={search} className="field mb-2 w-full" aria-label="Filter choices"
+            placeholder="Type to filter…" value={query} readOnly={busy} onChange={(e) => setQuery(e.target.value)} />
+          <div className="space-y-1">{matches.map(({ id, label, run }) =>
               <button key={id} data-command className="btn btn-quiet w-full justify-start" disabled={busy} onClick={run}>{label}</button>)}
-              {!matches.length && <p className="py-2 text-sm text-muted">No matches</p>}</div>}
+              {!matches.length && <p className="py-2 text-sm text-muted">No matches</p>}</div>
           {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
         </>}
       </>}

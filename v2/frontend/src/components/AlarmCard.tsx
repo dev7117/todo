@@ -130,7 +130,7 @@ export default function AlarmCard({ timeZone }: { timeZone?: string }) {
         <button type="button" role="switch" aria-checked={awake} aria-describedby="alarm-awake-hint"
           disabled={!states || busy} onClick={() => void request("/awake-today", { enabled: !awake })}
           className="flex items-center gap-2 text-sm font-medium disabled:opacity-60">
-          <span aria-hidden className={`flex h-5 w-9 items-center rounded-full px-0.5 ${awake ? "justify-end bg-accent" : "bg-muted"}`}>
+          <span aria-hidden className={`flex h-5 w-9 items-center rounded-full px-0.5 ${awake ? "justify-end bg-accent-fill" : "bg-muted"}`}>
             <span className="h-4 w-4 rounded-full bg-panel" />
           </span>
           Awake for the day

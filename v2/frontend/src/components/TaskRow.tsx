@@ -1,46 +1,30 @@
-import { type CSSProperties, type FormEvent, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type FormEvent, useRef, useState } from "react";
 import { ChevronDown, NotebookPen, Sun } from "lucide-react";
 import { composing, useKeyboardRow } from "../lib/taskKeyboard";
 import { AttributionFields } from "./TaskAttribution";
 import BlocksEditor from "./BlocksEditor";
-import type { Block } from "../lib/blocks";
+import TaskHistory from "./TaskHistory";
 import { isOpenProject, type Project } from "../lib/projects";
-import { canParent, type HistoryEntry, request, statuses, type Status, type Task } from "../lib/tasks";
+import { canParent, request, statuses, type Status, type Task } from "../lib/tasks";
 
 const glyphs: Record<Status, string> = {
   todo: "○", planning: "◇", in_progress: "◐", waiting: "◷", done: "●", cancelled: "⊘",
 };
 
-function historyValue(entry: HistoryEntry, value: string | null) {
-  if (entry.field === "blocks") {
-    try {
-      const blocks = JSON.parse(value ?? "[]") as Block[];
-      return blocks.length ? blocks.map((block) => `${block.kind === "note" ? "Note" : block.done ? "Checked" : "Unchecked"}: ${block.body}`).join("; ") : "No blocks";
-    } catch { return "Blocks updated"; }
-  }
-  if (entry.field === "status") return value === "inbox" ? "Inbox" : statuses[value as Status] ?? value;
-  if (entry.field === "project_id") return value === null ? "No project" : `Project #${value}`;
-  if (entry.field === "parent_id") return value === null ? "No parent" : `Task #${value}`;
-  return value || "Empty";
-}
-
-export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd, initiallyOpen = false }: {
-  task: Task; tasks: Task[]; projects: Project[]; depth: number; initiallyOpen?: boolean;
+export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd }: {
+  task: Task; tasks: Task[]; projects: Project[]; depth: number;
   onChange: (task: Task) => void; onAdd: (task: Task) => void;
 }) {
-  const [showBlocks, setShowBlocks] = useState(initiallyOpen);
-  const [editing, setEditing] = useState(initiallyOpen);
+  const [showBlocks, setShowBlocks] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(task.title);
   const [notes, setNotes] = useState(task.notes);
   const [parentId, setParentId] = useState(task.parent_id?.toString() ?? "");
   const [subtask, setSubtask] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [history, setHistory] = useState<HistoryEntry[] | null>(null);
-  const [historyError, setHistoryError] = useState("");
   const [historyRetry, setHistoryRetry] = useState(0);
   const [selected, setSelected] = useState(false);
-  const detailFocus = initiallyOpen ? new URLSearchParams(location.search).get("focus") : null;
   const titleInput = useRef<HTMLInputElement>(null);
   const blocksButton = useRef<HTMLButtonElement>(null);
   const editButton = useKeyboardRow({
@@ -51,17 +35,6 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
   const parent = tasks.find((candidate) => candidate.id === task.parent_id);
 
   const projectName = projects.find((project) => project.id === task.project_id)?.title ?? "No project";
-
-  useEffect(() => {
-    if (!editing) return;
-    let live = true;
-    setHistory(null);
-    setHistoryError("");
-    request<HistoryEntry[]>(`/${task.id}/history`)
-      .then((entries) => { if (live) setHistory(entries); })
-      .catch(() => { if (live) setHistoryError("Could not load history."); });
-    return () => { live = false; };
-  }, [editing, task.id, task.updated_at, historyRetry]);
 
   function openEditor(subtask = false) {
     if (!editing) {
@@ -166,7 +139,7 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
             onClick={() => void change({ today: !task.is_today })}>
             <Sun size={14} aria-hidden="true" />Today
           </button>
-          <button autoFocus={detailFocus === "blocks"} ref={blocksButton} className="flex items-center justify-center gap-1"
+          <button ref={blocksButton} className="flex items-center justify-center gap-1"
             aria-label="Notes & checklist" title="Notes & checklist" aria-expanded={showBlocks} onClick={() => setShowBlocks(!showBlocks)}>
             <NotebookPen size={14} aria-hidden="true" /><span className="hidden sm:inline">Notes</span>
           </button>
@@ -179,7 +152,7 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
           <form className="space-y-3" onSubmit={save}>
             <label className="block">
               <span className="eyebrow mb-1 block">Title</span>
-              <input ref={titleInput} autoFocus={!detailFocus} required className="field w-full" value={title} disabled={busy}
+              <input ref={titleInput} autoFocus required className="field w-full" value={title} disabled={busy}
                 onChange={(event) => setTitle(event.target.value)} />
             </label>
             <label className="block">
@@ -204,28 +177,12 @@ export default function TaskRow({ task, tasks, projects, depth, onChange, onAdd,
             </div>
           </form>
           <form className="flex gap-2" onSubmit={addSubtask}>
-            <input autoFocus={detailFocus === "subtask"} ref={subtaskInput} className="field min-w-0 flex-1" aria-label={`New subtask for ${task.title}`}
+            <input ref={subtaskInput} className="field min-w-0 flex-1" aria-label={`New subtask for ${task.title}`}
               placeholder="Add a subtask…" required value={subtask} disabled={busy}
               onChange={(event) => setSubtask(event.target.value)} />
             <button className="btn btn-ghost" disabled={busy || !subtask.trim()}>Add subtask</button>
           </form>
-          <section aria-label={`History for ${task.title}`} className="border-t border-edge pt-4">
-            <h3 className="section-title mb-2">History</h3>
-            {historyError ? <div role="alert" className="text-sm text-danger">{historyError}
-              <button className="btn btn-quiet btn-sm" onClick={() => setHistoryRetry((value) => value + 1)}>Retry</button>
-            </div> : history === null ? <p role="status" className="text-sm text-muted">Loading history…</p> :
-              history.length === 0 ? <p className="text-sm text-muted">No changes recorded yet.</p> : (
-                <ol className="space-y-2 text-sm">
-                  {history.map((entry) => <li key={entry.id} className="[overflow-wrap:anywhere]">
-                    <time dateTime={entry.timestamp} className="mr-2 text-xs text-muted">{new Date(entry.timestamp).toLocaleString()}</time>
-                    {entry.field === "create" ? "Created task" : <span>
-                      {entry.field === "agent" ? "Bot" : entry.field === "today_on" ? "Today" : entry.field === "project_id" ? "Project" : entry.field === "parent_id" ? "Parent" : entry.field[0].toUpperCase() + entry.field.slice(1)}:
-                      {" "}{historyValue(entry, entry.old_value)} → {historyValue(entry, entry.new_value)}
-                    </span>}
-                  </li>)}
-                </ol>
-              )}
-          </section>
+          <TaskHistory task={task} revision={historyRetry} />
         </div>
       )}
       {error && <p role="alert" className="px-4 pb-4 text-sm text-danger">{error}</p>}

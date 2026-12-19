@@ -6,7 +6,7 @@ type VisibilityControl = { pending: boolean; change: (id: number, hidden: boolea
 function HideButton({ meeting, pending, change }: VisibilityControl & { meeting: { id: number; title: string } }) {
   return <button type="button" aria-label={`Hide ${meeting.title}`} disabled={pending}
     onClick={() => change(meeting.id, true)}
-    className="shrink-0 rounded px-1 min-h-6 text-[10px] font-medium text-muted hover:bg-accent/20 focus-visible:outline focus-visible:outline-2 disabled:opacity-50">Hide</button>;
+    className="shrink-0 rounded px-1 min-h-6 text-[10px] font-medium text-muted hover:bg-accent-subtle focus-visible:outline focus-visible:outline-2 disabled:opacity-50">Hide</button>;
 }
 
 function Timeline({ data, now, pending, change }: VisibilityControl & { data: Schedule; now: number | null }) {
@@ -27,7 +27,7 @@ function Timeline({ data, now, pending, change }: VisibilityControl & { data: Sc
           top: position(m.start - from), height: position(m.end - m.start),
           left: `${100 * m.col / m.cols}%`, width: `${100 / m.cols}%`,
         }}>
-          <div title={m.title + " · " + range} className="relative h-full overflow-hidden rounded border-l-2 border-accent bg-accent/10 pl-1.5 pr-8 text-xs leading-3">
+          <div title={m.title + " · " + range} className="relative h-full overflow-hidden rounded border-l-2 border-accent bg-accent-subtle pl-1.5 pr-8 text-xs leading-3">
             <p className="truncate font-semibold">{m.title}</p>
             <span className="absolute right-0 top-0"><HideButton meeting={m} pending={pending} change={change} /></span>
             <p className="truncate text-[10px] tabular text-muted">{range}</p>
@@ -35,7 +35,7 @@ function Timeline({ data, now, pending, change }: VisibilityControl & { data: Sc
         </div>;
       })}
       {now !== null && now >= from && now < to && <div role="img" aria-label="Current time" className="pointer-events-none absolute inset-x-0 border-t border-accent"
-        style={{ top: position(now - from) }}><span className="absolute -left-1 -top-1 size-2 rounded-full bg-accent" /></div>}
+        style={{ top: position(now - from) }}><span className="absolute -left-1 -top-1 size-2 rounded-full bg-accent-fill" /></div>}
     </div>
   </>;
 }

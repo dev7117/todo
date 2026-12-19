@@ -10,7 +10,7 @@ export default function ProjectProgress({ progress, title }: { progress: Progres
     <div role="progressbar" aria-label={`Progress for ${title}`} aria-valuenow={progress.percent}
       aria-valuemin={0} aria-valuemax={100} aria-valuetext={label}
       className="h-2 overflow-hidden rounded-full bg-fg/10">
-      <div className="h-full rounded-full bg-accent" style={{ width: `${progress.percent}%` }} />
+      <div className="h-full rounded-full bg-accent-fill" style={{ width: `${progress.percent}%` }} />
     </div>
   </div>;
 }

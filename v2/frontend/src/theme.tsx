@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useLayoutEffect, useState } from "react";
 
 export type ThemeMode = "light" | "dark" | "system";
 
@@ -43,18 +43,50 @@ function hexToRgbTriplet(hex: string): [number, number, number] | null {
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
 }
 
-/* Pick white or ink text for legibility on the accent. The pre-paint script in index.html
-   repeats this (it runs before the bundle), so change both together. */
-function accentInkFor([r, g, b]: [number, number, number]): string {
-  const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
-  return luminance > 160 ? "23 23 23" : "255 255 255";
+type RGB = [number, number, number];
+
+function luminance(rgb: RGB) {
+  const [r, g, b] = rgb.map(channel => {
+    const s = channel / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-export function applyAccent(accent: string) {
-  const rgb = hexToRgbTriplet(accent) ?? hexToRgbTriplet(DEFAULT_ACCENT)!;
-  const root = document.documentElement;
-  root.style.setProperty("--c-accent", rgb.join(" "));
-  root.style.setProperty("--c-accent-ink", accentInkFor(rgb));
+function contrast(a: RGB, b: RGB) {
+  const x = luminance(a), y = luminance(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+const white: RGB = [255, 255, 255];
+const black: RGB = [0, 0, 0];
+
+function mix(rgb: RGB, toward: RGB, amount: number) {
+  return rgb.map((c, i) => Math.round(c + (toward[i] - c) * amount)) as RGB;
+}
+
+// Derive both variants from the saved swatch, including older custom colors.
+// Check labels against the tint as well as the surface behind plain text.
+function applyAccent(accent: string, dark: boolean) {
+  const base = hexToRgbTriplet(accent) ?? hexToRgbTriplet(DEFAULT_ACCENT)!;
+  const surface: RGB = dark ? [22, 22, 22] : [250, 250, 250];
+  const ink = dark ? white : black;
+  const fill = dark ? mix(base, white, 0.13) : base;
+  const subtle = mix(surface, base, dark ? 0.18 : 0.10);
+  function shade(minimum: number) {
+    for (let i = 0; i < 100; i++) {
+      const candidate = mix(base, ink, i / 100);
+      if (Math.min(contrast(candidate, subtle), contrast(candidate, surface)) >= minimum) return candidate;
+    }
+    return ink;
+  }
+  const tokens = {
+    fill, ink: contrast(fill, black) >= contrast(fill, white) ? black : white,
+    text: shade(5), subtle, ring: shade(3.2),
+  };
+  for (const [name, rgb] of Object.entries(tokens)) {
+    document.documentElement.style.setProperty(`--c-accent-${name}`, rgb.join(" "));
+  }
 }
 
 function systemPrefersDark() {
@@ -75,10 +107,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   );
   const [resolvedDark, setResolvedDark] = useState(() => resolveDark(mode));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const apply = () => {
       const dark = resolveDark(mode);
       document.documentElement.classList.toggle("dark", dark);
+      applyAccent(accent, dark);
       setResolvedDark(dark);
     };
     apply();
@@ -86,11 +119,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
-  }, [mode]);
-
-  useEffect(() => {
-    applyAccent(accent);
-  }, [accent]);
+  }, [mode, accent]);
 
   const setMode = useCallback((next: ThemeMode) => {
     localStorage.setItem(MODE_KEY, next);

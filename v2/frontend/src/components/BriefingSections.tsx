@@ -34,7 +34,7 @@ function NewsSection({ section, collapsed, toggle, move, busy, dismiss }: {
   }
   return <section ref={node => { dragRef(node); dropRef(node); }} aria-label={section.label}
     data-briefing-section={section.key}
-    className={`min-w-0 rounded-lg ${isDragging ? "opacity-40" : ""} ${isOver ? "ring-2 ring-accent" : ""}`}>
+    className={`min-w-0 rounded-lg ${isDragging ? "opacity-40" : ""} ${isOver ? "ring-2 ring-accent-ring" : ""}`}>
     <div className="mb-2 flex items-center gap-1">
       <h3 className="min-w-0 flex-1 font-semibold">
         <button ref={collapse} className="flex min-h-11 w-full items-center gap-1 text-left" aria-expanded={!collapsed}

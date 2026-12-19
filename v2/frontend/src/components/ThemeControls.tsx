@@ -76,8 +76,8 @@ export function AccentMenu() {
         title="Accent color"
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="h-3.5 w-3.5 rounded-full bg-accent shadow-[inset_0_0_0_1px_rgb(0_0_0/0.08)]" />
-        <span className="hidden sm:inline">{current?.name ?? "Accent"}</span>
+        <span className="h-3.5 w-3.5 rounded-full bg-accent-fill shadow-[inset_0_0_0_1px_rgb(0_0_0/0.08)]" />
+        <span className="inline">{current?.name ?? "Accent"}</span>
       </button>
       {open && (
         <div role="menu" aria-label="Accent color" className="popover anim-pop-origin-top-right absolute right-0 top-full z-50 mt-2 w-44 p-1.5">

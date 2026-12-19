@@ -22,7 +22,10 @@ export interface KeyboardRow {
   blocks: () => void;
 }
 
+export type RemovedTasks = (tasks: Task[], action: "status" | "today") => void;
+
 interface TaskList {
+  removed?: RemovedTasks;
   board: boolean;
   projects: Project[];
   refresh: () => Promise<void>;
@@ -37,11 +40,11 @@ export interface KeyboardScope {
 
 export const TaskKeyboard = createContext<KeyboardScope | null>(null);
 
-export function useTaskList(projects: Project[], refresh: () => Promise<void>, board = false) {
+export function useTaskList(projects: Project[], refresh: () => Promise<void>, board = false, removed?: RemovedTasks) {
   const scope = useContext(TaskKeyboard);
   useLayoutEffect(() => {
     if (!scope) return;
-    scope.list = { projects, refresh, board };
+    scope.list = { projects, refresh, board, removed };
     return () => { scope.list = null; };
   });
 }

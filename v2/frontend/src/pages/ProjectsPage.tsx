@@ -29,7 +29,7 @@ export default function ProjectsPage({ onNavigate }: { onNavigate: (path: string
   }
   return <div className="anim-fade">
     <header className="mb-8">
-      <h1 className="page-title">Projects</h1>
+      <h1 className="page-title max-lg:hidden">Projects</h1>
       <p className="mt-1 text-muted">A home for the things you’re moving forward.</p>
     </header>
     <form className="mb-6 flex gap-2" onSubmit={add}>

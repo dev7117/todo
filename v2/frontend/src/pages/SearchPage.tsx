@@ -18,7 +18,7 @@ export default function SearchPage({ query }: { query: string }) {
   }, [query, retry]);
   return <div className="anim-fade">
     <header className="mb-8">
-      <h1 className="page-title">Search</h1>
+      <h1 className="page-title max-lg:hidden">Search</h1>
       <p className="mt-1 text-muted [overflow-wrap:anywhere]">{query ? <>Results for “{query}”</> : "Find a task, idea, or note."}</p>
     </header>
     {error ? <div role="alert" className="well p-4"><p className="text-danger">{error}</p>

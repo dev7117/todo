@@ -27,7 +27,7 @@ export default function IdeasPage({ onNavigate }: { onNavigate: (to: string) => 
   }
   return <div className="anim-fade">
     <header className="mb-6 flex items-start justify-between gap-3">
-      <div><h1 className="page-title">Ideas</h1><p className="mt-1 text-muted">Room for possibilities.</p></div>
+      <div><h1 className="page-title max-lg:hidden">Ideas</h1><p className="mt-1 text-muted">Room for possibilities.</p></div>
       <button className="btn btn-primary btn-sm" disabled={ideas === null || adding} onClick={() => setAdding(true)}>New idea</button>
     </header>
     {error && <p role="alert" className="mb-4 text-danger">{error} <button className="btn btn-quiet btn-sm" onClick={load}>Retry</button></p>}
