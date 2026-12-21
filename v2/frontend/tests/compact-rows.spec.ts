@@ -2,7 +2,8 @@ import { expect, test, type Locator } from "@playwright/test";
 import { createServer, type ViteDevServer } from "vite";
 
 const longProject = "Field guide illustrations and print production";
-const longTitle = "Confirm the paper stock and foldout map dimensions with the printer before sending the illustrated field guide to press";
+// Long enough to wrap even in the full-width Today task list at 1440px.
+const longTitle = "Confirm the paper stock, the foldout map dimensions and the endpaper colors with the printer, then check the bleed on every spread before sending the illustrated field guide to press";
 const projects = [{ id: 1, title: "Spring issue", status: "active" }, { id: 2, title: longProject, status: "paused" }];
 const tasks = [
   { title: "Choose cover stock", project_id: null },

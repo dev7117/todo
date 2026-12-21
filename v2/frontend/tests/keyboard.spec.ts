@@ -87,9 +87,9 @@ test("bookmarks open the linked task, filtered board, or Today", async ({ page }
   ]) {
     await page.goto(new URL(bookmark, base).href);
     await expect(page).toHaveURL(new URL("/today" + suffix, base).href);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Today");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Good (morning|afternoon|evening)$/);
   }
-  await expect(page.getByRole("navigation").getByRole("link")).toHaveText(["Today", "Tasks", "Projects", "Ideas", "Agents"]);
+  await expect(page.getByRole("navigation").getByRole("link")).toHaveText(["Today", "Tasks", "Calendar", "Decisions", "Projects", "Ideas", "Agents"]);
 });
 
 test("header and palette open contextual help, and hint dismissal survives reload", async ({ page }) => {
@@ -113,7 +113,7 @@ test("header and palette open contextual help, and hint dismissal survives reloa
   await page.reload();
   await expect(page.getByRole("group", { name: "Task board" })).toBeVisible();
   await expect(hint).toHaveCount(0);
-  await page.getByRole("link", { name: "Todo v2" }).click();
+  await page.getByRole("banner").getByRole("link", { name: "Todo", exact: true }).click();
   await expect(page).toHaveURL(/\/today$/);
   await expect(hint).toHaveCount(0);
 });

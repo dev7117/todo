@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from mcp.server.streamable_http_manager import StreamableHTTPASGIApp
 from starlette.routing import Route
 
-from . import alarm, meetings, roster
+from . import alarm, decisions, meetings, roster
 from .db import connect
 
 from . import __version__, bar, config, from_v1, tasks, migrate, projects, ideas, blocks, search
@@ -94,6 +94,7 @@ def create_app(cfg: config.Config | None = None, *, agent_work: AgentWork | None
     app.include_router(meetings.router(cfg.db_path, zone))
     app.include_router(bar.router(cfg.db_path, local_now, zone))
     app.include_router(briefing.router())
+    app.include_router(decisions.router(cfg.db_path, briefing, cfg.decision_webhook_url, cfg.decision_webhook_token))
     app.include_router(tasks.router(cfg.db_path, local_date))
     app.include_router(search.router(cfg.db_path))
     app.include_router(projects.router(cfg.db_path, local_date))

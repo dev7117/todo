@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { composing } from "../lib/taskKeyboard";
-import { Check, Monitor, Moon, Sun } from "lucide-react";
+import { Check, Monitor, Moon, Palette, Sun } from "lucide-react";
 import { ACCENT_PRESETS, type ThemeMode, useTheme } from "../theme";
 
 const MODES: { id: ThemeMode; label: string; icon: ReactNode }[] = [
@@ -13,12 +13,12 @@ const MODES: { id: ThemeMode; label: string; icon: ReactNode }[] = [
 export function ThemeSwitch() {
   const { mode, setMode } = useTheme();
   return (
-    <div className="segmented shrink-0" role="group" aria-label="Theme">
+    <div className="segmented flex w-full shrink-0" role="group" aria-label="Theme">
       {MODES.map((m) => (
         <button
           key={m.id}
           type="button"
-          className="filter-tab px-2"
+          className="filter-tab flex-1 justify-center px-2"
           aria-pressed={mode === m.id}
           aria-label={`${m.label} theme`}
           title={m.label}
@@ -31,8 +31,8 @@ export function ThemeSwitch() {
   );
 }
 
-/** The six house accent presets in a small menu off the header. */
-export function AccentMenu() {
+/** Theme mode and accent presets together, in one small menu off the header. */
+export function AppearanceMenu() {
   const { accent, setAccent } = useTheme();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -50,9 +50,9 @@ export function AccentMenu() {
       if (composing(e)) return;
       if (e.key === "Escape") {
         e.preventDefault(); setOpen(false); trigger?.focus();
-      } else if (e.key === "Tab" || e.key === "ArrowDown" || e.key === "ArrowUp") {
+      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
-        const step = e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey) ? -1 : 1;
+        const step = e.key === "ArrowUp" ? -1 : 1;
         const index = options.indexOf(document.activeElement as HTMLButtonElement);
         options[(index + step + options.length) % options.length]?.focus();
       }
@@ -69,39 +69,37 @@ export function AccentMenu() {
     <div ref={root} className="relative">
       <button
         type="button"
-        className="btn btn-quiet btn-sm gap-2 px-2.5"
-        aria-haspopup="menu"
+        className="icon-btn"
+        aria-haspopup="true"
         aria-expanded={open}
-        aria-label={`Accent color: ${current?.name ?? "custom"}`}
-        title="Accent color"
+        aria-label="Appearance"
+        title="Appearance"
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="h-3.5 w-3.5 rounded-full bg-accent shadow-[inset_0_0_0_1px_rgb(0_0_0/0.08)]" />
-        <span className="hidden sm:inline">{current?.name ?? "Accent"}</span>
+        <Palette size={16} aria-hidden="true" />
       </button>
       {open && (
-        <div role="menu" aria-label="Accent color" className="popover anim-pop-origin-top-right absolute right-0 top-full z-50 mt-2 w-44 p-1.5">
-          {ACCENT_PRESETS.map((preset) => {
-            const selected = preset === current;
-            return (
-              <button
-                key={preset.value}
-                type="button"
-                role="menuitemradio"
-                aria-checked={selected}
-                className="flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2 text-left text-[0.8125rem] font-medium hover:bg-fg/[0.06]"
-                onClick={() => {
-                  root.current?.querySelector("button")?.focus();
-                  setAccent(preset.value);
-                  setOpen(false);
-                }}
-              >
-                <span className="h-3.5 w-3.5 rounded-full" style={{ backgroundColor: preset.value }} />
-                {preset.name}
-                {selected && <Check size={14} className="ml-auto text-muted" />}
-              </button>
-            );
-          })}
+        <div className="popover anim-pop-origin-top-right absolute right-0 top-full z-50 mt-2 w-52 space-y-2 p-2">
+          <ThemeSwitch />
+          <div role="menu" aria-label={`Accent color: ${current?.name ?? "custom"}`}>
+            {ACCENT_PRESETS.map((preset) => {
+              const selected = preset === current;
+              return (
+                <button
+                  key={preset.value}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={selected}
+                  className="flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2 text-left text-[0.8125rem] font-medium hover:bg-fg/[0.06]"
+                  onClick={() => setAccent(preset.value)}
+                >
+                  <span className="h-3.5 w-3.5 rounded-full" style={{ backgroundColor: preset.value }} />
+                  {preset.name}
+                  {selected && <Check size={14} className="ml-auto text-muted" />}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

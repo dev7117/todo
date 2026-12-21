@@ -22,7 +22,9 @@ const shortcutGroups = {
   Board: [["h / l · ← / →", "Move card one column"], ["[ / ]", "Focus adjacent column"]],
 };
 
-export default function KeyboardLayer({ children, navigate }: { children: (showShortcuts: () => void) => ReactNode; navigate: (to: string) => void }) {
+export default function KeyboardLayer({ children, navigate }: {
+  children: (showShortcuts: () => void, create: () => void) => ReactNode; navigate: (to: string) => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const origin = useRef<HTMLElement | null>(null);
@@ -206,6 +208,8 @@ export default function KeyboardLayer({ children, navigate }: { children: (showS
     action("Open Ideas", () => go("/ideas"));
     action("Open Projects", () => go("/projects"));
     action("Open Today", () => go("/today"));
+    action("Open Calendar", () => go("/calendar"));
+    action("Open Decisions", () => go("/decisions"));
     action("Open task list", () => go("/tasks"));
     action("Show keyboard shortcuts", () => open("help"));
   } else if (mode === "status") {
@@ -221,7 +225,7 @@ export default function KeyboardLayer({ children, navigate }: { children: (showS
   const matches = actions.filter(({ label }) => label.toLowerCase().includes(query.trim().toLowerCase()));
 
   return <TaskKeyboard.Provider value={scope}>
-    {children(() => open("help"))}
+    {children(() => open("help"), create)}
     <div role="status" className={notice ? "popover fixed bottom-4 left-4 z-30 px-4 py-2 text-sm" : "sr-only"}>{notice}</div>
     <dialog ref={dialog} className="keyboard-dialog popover" aria-labelledby="keyboard-title"
       onCancel={(event) => { event.preventDefault(); if (!busy) close(); }}

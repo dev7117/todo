@@ -60,10 +60,24 @@ class Item(BaseModel):
     link: str | None
 
 
+class DecisionImage(BaseModel):
+    url: str
+    label: str | None = None
+
+
 class Decision(Item):
     key: str
     waiting_since: date | None
     days_waiting: Annotated[int, Field(ge=0)] | None
+    # Optional context for a visual decision card. Every field may be absent;
+    # unexpected shapes stay lenient so one odd card never drops the edition.
+    agent: str | None = None
+    project: str | None = None
+    pr: int | str | None = None
+    pr_url: str | None = None
+    before_image_url: str | None = None
+    after_image_url: str | None = None
+    images: list[str | DecisionImage] | None = None
 
 
 class Decisions(BaseModel):
@@ -157,6 +171,14 @@ class Briefing:
             return {"configured": bool(self.base), "status": status, "payload": self.snapshot,
                     "fetched_at": iso(when) if when is not None else None,
                     "age": max(0, int(self.clock() - when)) if when is not None else None}
+
+    def decision(self, decision_id: str) -> dict | None:
+        """The cached decision with this ID, reading Briefing once if nothing is cached yet."""
+        if self.snapshot is None:
+            self.payload()
+        with self.lock:
+            items = (self.snapshot or {}).get("decisions", {}).get("items", [])
+            return next((dict(item) for item in items if item["id"] == decision_id), None)
 
     def mark_read(self, item_id: str) -> None:
         if not self.base:

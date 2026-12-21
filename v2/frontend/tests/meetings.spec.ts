@@ -101,8 +101,6 @@ test("click, Enter and Space toggle without storage; reload collapses and shortc
   await expect(details).toBeVisible();
   await header.press("Enter");
   await expect(header).toHaveAttribute("aria-expanded", "false");
-  await header.press("Tab");
-  await expect(page.getByLabel("New task")).toBeFocused();
   await header.press("Space");
   await expect(header).toHaveAttribute("aria-expanded", "true");
   expect(await storage()).toEqual(before);

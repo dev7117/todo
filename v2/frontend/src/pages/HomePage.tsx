@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { ListChecks, X } from "lucide-react";
 import { flushSync } from "react-dom";
 import { useTaskList } from "../lib/taskKeyboard";
 import TodayDashboard from "../components/TodayDashboard";
@@ -9,6 +9,7 @@ import FromV1 from "../components/FromV1";
 import { isOpenProject, type Project, projectRequest } from "../lib/projects";
 import TaskRow from "../components/TaskRow";
 import { isFinished, request, statuses, type Task, taskTree } from "../lib/tasks";
+import type { Decisions } from "../lib/decisions";
 
 const hintKey = "todo-v2-shortcut-hint-dismissed";
 
@@ -24,7 +25,9 @@ function ShortcutHint() {
   </p>;
 }
 
-export default function HomePage({ today = false, taskId, onFilter }: { today?: boolean; taskId?: number; onFilter?: (to: string, replace?: boolean) => void }) {
+export default function HomePage({ today = false, taskId, onFilter, decisions }: {
+  today?: boolean; taskId?: number; onFilter?: (to: string, replace?: boolean) => void; decisions?: Decisions;
+}) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [title, setTitle] = useState("");
@@ -98,19 +101,19 @@ export default function HomePage({ today = false, taskId, onFilter }: { today?: 
     <TaskRow key={task.id} task={task} tasks={tasks} projects={projects} depth={depth} initiallyOpen={!!taskId} onChange={update} onAdd={append} />
   ));
 
-  const quickAdd = !taskId && <form className="mb-6 flex gap-2" onSubmit={add}>
+  const quickAdd = !taskId && <form className={today ? "mb-2 flex gap-2" : "mb-6 flex gap-2"} onSubmit={add}>
     <input ref={addInput} className="field min-w-0 flex-1" aria-label="New task" placeholder={today ? "Add a task for today…" : "Add a task…"}
       required value={title} disabled={busy || loading || !!loadError} onChange={(event) => setTitle(event.target.value)} />
     <button className="btn btn-primary" disabled={busy || loading || !!loadError || !title.trim()}>Add</button>
   </form>;
   const content = (
     <>
-      {today && onFilter && <div role="group" aria-label="Today filters" className="filter-toolbar mb-3">
-        <select aria-label="Filter by status" className="field field-sm min-w-0" value={status ?? ""} onChange={(e) => filter("status", e.target.value)}>
+      {today && onFilter && !taskId && <div role="group" aria-label="Today filters" className="filter-toolbar mb-2 flex-wrap">
+        <select aria-label="Filter by status" className="field field-sm min-w-0 rounded-full" value={status ?? ""} onChange={(e) => filter("status", e.target.value)}>
           <option value="">All statuses</option>
           {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
-        <select aria-label="Filter by project" className="field field-sm min-w-0 max-w-56 truncate" value={project ?? ""} onChange={(e) => filter("project", e.target.value)}>
+        <select aria-label="Filter by project" className="field field-sm min-w-0 max-w-56 truncate rounded-full" value={project ?? ""} onChange={(e) => filter("project", e.target.value)}>
           <option value="">All projects</option><option value="none">No project</option>
           {projects.filter(p => isOpenProject(p) || String(p.id) === project).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
         </select>
@@ -124,13 +127,13 @@ export default function HomePage({ today = false, taskId, onFilter }: { today?: 
       ) : board && onFilter ? (
         <TaskBoard tasks={tasks} projects={projects} navigate={onFilter} refreshAfterMove={(saved) => load(true, saved)} />
       ) : (
-        <section aria-label="Active tasks" className="well">
+        <section aria-label="Active tasks" className={today ? "-mx-2 sm:-mx-3" : "well"}>
           {listTasks.length ? <ul>{rows(listTasks)}</ul> : status || project ? (
-            <p className="px-6 py-16 text-center font-medium">No tasks match these filters</p>
+            <p className={`px-6 text-center font-medium ${today ? "py-10" : "py-16"}`}>No tasks match these filters</p>
           ) : (
-            <div className="px-6 py-16 text-center">
+            <div className={`px-6 text-center ${today ? "py-10" : "py-16"}`}>
               <p className="font-medium">{taskId ? "Task not found" : "Nothing on Today yet"}</p>
-              <p className="mt-1 text-sm text-muted">{taskId ? "Open Tasks to find your other tasks." : "Add something above when you’re ready."}</p>
+              <p className="mt-1 text-sm text-muted">{taskId ? "Open Tasks to find your other tasks." : today ? "Add one above, or mark tasks for Today from Tasks." : "Add something above when you’re ready."}</p>
             </div>
           )}
         </section>
@@ -138,6 +141,22 @@ export default function HomePage({ today = false, taskId, onFilter }: { today?: 
       {!today && !taskId && <FromV1 />}
     </>
   );
+  if (today && decisions) {
+    return <div className="anim-fade">
+      <TodayDashboard hint={<ShortcutHint />} tasks={loading || loadError ? null : tasks} decisions={decisions}>
+        <section aria-labelledby="today-tasks-title" className="panel panel-pad">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <h2 id="today-tasks-title" className="panel-title">
+              <ListChecks size={19} className="text-sage" aria-hidden="true" />Tasks
+              {!loading && <span className="count-badge" aria-hidden="true">{listTasks.length}</span>}
+            </h2>
+          </div>
+          {quickAdd}
+          {content}
+        </section>
+      </TodayDashboard>
+    </div>;
+  }
   const heading = <header className={board ? "mb-4" : "mb-8"}>
         <h1 className="page-title">{taskId ? "Task" : today ? "Today" : "Tasks"}</h1>
         {!board && <p className="mt-1 text-muted">{taskId ? "Details, notes, and every change." : "A little focus for the day ahead."}</p>}
@@ -145,7 +164,7 @@ export default function HomePage({ today = false, taskId, onFilter }: { today?: 
       </header>;
   return (
     <div className="anim-fade">
-      {today ? <TodayDashboard heading={heading} quickAdd={quickAdd}>{content}</TodayDashboard> : <>{heading}{quickAdd}{content}</>}
+      <>{heading}{quickAdd}{content}</>
     </div>
   );
 }

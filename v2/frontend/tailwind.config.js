@@ -18,6 +18,11 @@ export default {
         danger: "rgb(var(--c-danger) / <alpha-value>)",
         success: "rgb(var(--c-success) / <alpha-value>)",
         warning: "rgb(var(--c-warning) / <alpha-value>)",
+        blue: "rgb(var(--c-blue) / <alpha-value>)",
+        sage: "rgb(var(--c-sage) / <alpha-value>)",
+        gold: "rgb(var(--c-gold) / <alpha-value>)",
+        "on-sage": "rgb(var(--c-on-sage) / <alpha-value>)",
+        raised: "rgb(var(--c-raised) / <alpha-value>)",
         line: "var(--line)",
         edge: "var(--edge)"
       },
