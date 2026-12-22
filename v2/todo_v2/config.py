@@ -26,6 +26,8 @@ class Config:
     ha_url: str = field(default="", repr=False)
     ha_token: str = field(default="", repr=False)
     api_token: str = field(default="", repr=False)
+    decision_webhook_url: str = field(default="", repr=False)
+    decision_webhook_token: str = field(default="", repr=False)
 
 
 def poll_minutes(value: str) -> int:
@@ -55,6 +57,8 @@ def load() -> Config:
         ha_token=os.getenv("TODO_V2_HA_TOKEN", "").strip(),
         api_token=os.getenv("API_TOKEN", "").strip(),
         briefing_url=os.getenv("TODO_V2_BRIEFING_URL", "").strip(),
+        decision_webhook_url=os.getenv("TODO_DECISION_WEBHOOK_URL", "").strip(),
+        decision_webhook_token=os.getenv("TODO_DECISION_WEBHOOK_TOKEN", "").strip(),
         github_token=os.getenv("TODO_V2_GITHUB_TOKEN", "").strip(),
         github_repos=repos(os.getenv("TODO_V2_GITHUB_REPOS", "")),
         github_poll_minutes=poll_minutes(os.getenv("TODO_V2_GITHUB_POLL_MINUTES", "5")),

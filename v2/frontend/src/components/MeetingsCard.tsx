@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarDays, ChevronDown } from "lucide-react";
 import { hour, meetingSummary, meetingWindow, onViewedDay, schedule, timeline, type BarDay, type Meeting, type MeetingWindow, type Schedule } from "../lib/meetings";
 
@@ -27,7 +27,7 @@ function Timeline({ data, now, pending, change }: VisibilityControl & { data: Sc
           top: position(m.start - from), height: position(m.end - m.start),
           left: `${100 * m.col / m.cols}%`, width: `${100 / m.cols}%`,
         }}>
-          <div title={m.title + " · " + range} className="relative h-full overflow-hidden rounded border-l-2 border-accent bg-accent/10 pl-1.5 pr-8 text-xs leading-3">
+          <div title={m.title + " · " + range} className="relative h-full overflow-hidden rounded-md border-l-2 border-blue bg-blue/10 pl-1.5 pr-8 text-xs leading-3">
             <p className="truncate font-semibold">{m.title}</p>
             <span className="absolute right-0 top-0"><HideButton meeting={m} pending={pending} change={change} /></span>
             <p className="truncate text-[10px] tabular text-muted">{range}</p>
@@ -40,15 +40,9 @@ function Timeline({ data, now, pending, change }: VisibilityControl & { data: Sc
   </>;
 }
 
-export default function MeetingsCard({ onTimeZone }: { onTimeZone: (zone: string) => void }) {
-  const [expanded, setExpanded] = useState(false);
+/** Today's meeting window and the rows around it, refreshed on focus and at the 4 AM reset. */
+export function useMeetingSource() {
   const [source, setSource] = useState<{ reference: BarDay; window: MeetingWindow; rows: Meeting[] } | null>(null);
-  const [offsetDays, setOffsetDays] = useState(0);
-  const [view, setView] = useState<{ window: MeetingWindow; rows: Meeting[] } | null>(null);
-  const [viewFailed, setViewFailed] = useState(false);
-  const [showHidden, setShowHidden] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [writeFailed, setWriteFailed] = useState(false);
   const [revision, setRevision] = useState(0);
   const [failed, setFailed] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -68,7 +62,6 @@ export default function MeetingsCard({ onTimeZone }: { onTimeZone: (zone: string
         if (!reference.day || !reference.tz) throw new Error();
         const range = meetingWindow(reference);
         if (controller.signal.aborted) return;
-        onTimeZone(reference.tz);
         const bounds = new URLSearchParams({
           start: new Date(range.days[0]).toISOString(), end: new Date(range.days[8]).toISOString(),
         });
@@ -95,7 +88,41 @@ export default function MeetingsCard({ onTimeZone }: { onTimeZone: (zone: string
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };
-  }, [onTimeZone, revision]);
+  }, [revision]);
+  const bump = useCallback(() => setRevision(value => value + 1), []);
+  return { source, setSource, failed, now, revision, bump };
+}
+export type MeetingSource = ReturnType<typeof useMeetingSource>;
+
+/** The rest of today's timed meetings, as a compact list. */
+function DayList({ data, now }: { data: Schedule; now: number }) {
+  const [start, end] = data.window.days;
+  const today = data.timed.filter(m => m.start < end && m.end > start);
+  if (!today.length && !data.allDay.length) return <p className="py-3 text-sm text-muted">No meetings today.</p>;
+  return <ul aria-label="Today's meetings" className="mt-1">
+    {data.allDay.map(m => <li key={"d" + m.id} className="meeting-row">
+      <span className="text-right text-xs font-medium text-muted">All day</span><span className="meeting-bar" aria-hidden="true" />
+      <span className="min-w-0 truncate font-medium">{m.title}</span>
+    </li>)}
+    {today.map(m => <li key={m.id} className="meeting-row" data-past={m.end <= now || undefined}>
+      <span className="text-right text-[0.8125rem] tabular">{data.window.time(m.start)}</span>
+      <span className="meeting-bar" aria-hidden="true" />
+      <span className="min-w-0 truncate font-medium" title={m.title}>{m.title}</span>
+    </li>)}
+  </ul>;
+}
+
+export default function MeetingsCard({ meetings, defaultExpanded = false, className = "" }: {
+  meetings: MeetingSource; defaultExpanded?: boolean; className?: string;
+}) {
+  const { source, setSource, failed, now, revision, bump } = meetings;
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [offsetDays, setOffsetDays] = useState(0);
+  const [view, setView] = useState<{ window: MeetingWindow; rows: Meeting[] } | null>(null);
+  const [viewFailed, setViewFailed] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [writeFailed, setWriteFailed] = useState(false);
 
   const viewedWindow = useMemo(() => source ? meetingWindow(source.reference, offsetDays) : null, [source, offsetDays]);
   useEffect(() => {
@@ -130,7 +157,7 @@ export default function MeetingsCard({ onTimeZone }: { onTimeZone: (zone: string
       setSource(current => current && { ...current, rows: replace(current.rows) });
       setView(current => current && { ...current, rows: replace(current.rows) });
       // Abort any reads started before this write and refresh both independent windows.
-      setRevision(value => value + 1);
+      bump();
     } catch { setWriteFailed(true); }
     finally { setPending(false); }
   }
@@ -139,16 +166,20 @@ export default function MeetingsCard({ onTimeZone }: { onTimeZone: (zone: string
   const data = currentView ? schedule(currentView.window, currentView.rows) : null;
   const hidden = currentView?.rows.filter(m => m.hidden && onViewedDay(currentView.window, m)) ?? [];
   const message = failed ? "Meetings unavailable" : "Loading meetings…";
-  return <section aria-labelledby="meetings-title" className="well min-w-0">
-    <h2 aria-labelledby="meetings-title" className="text-lg font-semibold">
+  const today = source ? schedule(source.window, source.rows) : null;
+  const count = today ? today.timed.filter(m => m.start < today.window.days[1] && m.end > today.window.days[0]).length + today.allDay.length : 0;
+  return <section aria-labelledby="meetings-title" className={`panel panel-pad ${className}`}>
+    <h2 aria-labelledby="meetings-title" className="panel-title">
       <button type="button" aria-expanded={expanded} aria-controls="meetings-details" onClick={() => setExpanded(open => !open)}
-        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left">
-        <CalendarDays size={18} className="shrink-0" aria-hidden /><span id="meetings-title">Meetings</span>
-        <span className="min-w-0 flex-1 truncate text-xs font-normal text-muted sm:text-sm">{!expanded && (source ? meetingSummary(schedule(source.window, source.rows), now) : message)}</span>
-        <ChevronDown size={16} aria-hidden className={expanded ? "shrink-0 rotate-180" : "shrink-0"} />
+        className="-m-1 flex w-full min-w-0 items-center gap-2.5 rounded-xl p-1 text-left">
+        <CalendarDays size={19} className="shrink-0 text-blue" aria-hidden /><span id="meetings-title">Meetings</span>
+        {count > 0 && <span className="count-badge" aria-hidden="true">{count}</span>}
+        <span className="min-w-0 flex-1 truncate text-xs font-normal tracking-normal text-muted max-lg:sr-only sm:text-sm">{!expanded && (today ? meetingSummary(today, now) : message)}</span>
+        <span className="icon-btn" aria-hidden="true"><ChevronDown size={16} className={expanded ? "rotate-180 transition-transform" : "transition-transform"} /></span>
       </button>
     </h2>
-    <div id="meetings-details" hidden={!expanded} className="px-3 pb-3">
+    {!expanded && today && <DayList data={today} now={now} />}
+    <div id="meetings-details" hidden={!expanded} className="pt-3">
       {expanded && <>
         {viewedWindow && <div className="mb-2 flex flex-wrap items-center justify-between gap-2" aria-label="Meeting day navigation" role="group">
           <span className="text-sm font-medium" aria-live="polite">{viewedWindow.label}</span>

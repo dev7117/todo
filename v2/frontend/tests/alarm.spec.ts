@@ -21,22 +21,22 @@ async function open(page: Page, states = normal, status = "ok", nextDay: string 
   });
   await page.route("**/health", route => route.fulfill({ json: { version: "test", schema_version: 6 } }));
   await page.goto(new URL("today", server.resolvedUrls!.local[0]).href);
-  return page.getByRole("region", { name: "Alarm", exact: true });
+  return page.getByRole("region", { name: "Next alarm", exact: true });
 }
 
 test.use({ timezoneId: "Pacific/Kiritimati" }); // The normal HA instant is already Wednesday here.
 
 for (const [name, day, next, next_time, source, label] of [
-  ["tomorrow", "tomorrow", normal.next, normal.next_time, "weekday", "Tomorrow 6:45 AM"],
-  ["tomorrow override", "tomorrow", "2026-12-08T05:15:00-05:00", "05:15", "override", "Tomorrow 5:15 AM · one-time"],
-  ["today before dawn", "today", normal.next, normal.next_time, "weekday", "Today 6:45 AM"],
-  ["today override", "today", normal.next, normal.next_time, "override", "Today 6:45 AM · one-time"],
-  ["after tomorrow", "other", "2026-12-15T04:00:00Z", "23:00", "weekday", "No alarm tomorrow · next Mon 11:00 PM"],
+  ["tomorrow", "tomorrow", normal.next, normal.next_time, "weekday", "6:45 AM Tomorrow · Weekdays"],
+  ["tomorrow override", "tomorrow", "2026-12-08T05:15:00-05:00", "05:15", "override", "5:15 AM Tomorrow · One-time"],
+  ["today before dawn", "today", normal.next, normal.next_time, "weekday", "6:45 AM Today · Weekdays"],
+  ["today override", "today", normal.next, normal.next_time, "override", "6:45 AM Today · One-time"],
+  ["after tomorrow", "other", "2026-12-15T04:00:00Z", "23:00", "weekday", "11:00 PM No alarm tomorrow · next Mon · Weekdays"],
 ]) {
   test(`collapsed summary: ${name}`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const card = await open(page, { ...normal, next, next_time, source }, "ok", day);
-    await expect(card.getByRole("button", { expanded: false })).toHaveAccessibleName(`Alarm ${label}`);
+    await expect(card.getByRole("button", { expanded: false })).toHaveAccessibleName(`Next alarm ${label}`);
     await expect(page.locator("body")).not.toContainText(/2026-12-\d\dT|T06:45|-05:00/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });
@@ -46,7 +46,7 @@ test("after-tomorrow override keeps one-time and Awake within the phone card", a
   await page.setViewportSize({ width: 390, height: 844 });
   const card = await open(page, { ...normal, next: "2026-12-14T10:15:00-05:00", next_time: "10:15", source: "override", awake_today: "on" }, "ok", "other");
   const header = card.getByRole("button", { expanded: false });
-  await expect(header).toHaveAccessibleName("Alarm No alarm tomorrow · next Mon 10:15 AM · one-time Awake");
+  await expect(header).toHaveAccessibleName("Next alarm Awake 10:15 AM No alarm tomorrow · next Mon · One-time");
   await expect(header.getByText("Awake", { exact: true })).toBeVisible();
   expect(await header.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -54,7 +54,7 @@ test("after-tomorrow override keeps one-time and Awake within the phone card", a
 
 test("Awake switch follows read-back on click and keyboard", async ({ page }) => {
   const card = await open(page);
-  const header = card.getByRole("button", { name: /^Alarm/ });
+  const header = card.getByRole("button", { name: /^Next alarm/ });
   const marker = header.getByText("Awake", { exact: true });
   await expect(marker).toHaveCount(0);
   await header.click();
@@ -105,7 +105,7 @@ test("failed Awake write keeps the last read-back until retry", async ({ page })
 
 test("click, Enter and Space toggle the controls; reload starts collapsed", async ({ page }) => {
   const card = await open(page);
-  const toggle = card.getByRole("button", { name: /^Alarm/ });
+  const toggle = card.getByRole("button", { name: /^Next alarm/ });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   const details = page.locator("#" + await toggle.getAttribute("aria-controls"));
   await expect(details).toHaveCount(1);
@@ -117,8 +117,9 @@ test("click, Enter and Space toggle the controls; reload starts collapsed", asyn
   await expect(details).toBeVisible();
   await toggle.press("Enter");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  // The tile's schedule switch, then Tasks: the first section after the glance strip.
   await toggle.press("Tab");
-  await expect(page.getByRole("button", { name: /^Meetings/ })).toBeFocused();
+  await expect(card.getByRole("switch", { name: "Weekday alarm" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("New task")).toBeFocused();
   await toggle.press("Space");
@@ -132,7 +133,7 @@ test("click, Enter and Space toggle the controls; reload starts collapsed", asyn
 test("UTC weekday alarm shows 7:00 AM in the summary and scheduled line", async ({ page }) => {
   const card = await open(page, { ...normal, next: "2026-12-07T12:00:00+00:00", next_time: "07:00" });
   const header = card.getByRole("button", { expanded: false });
-  await expect(header).toHaveAccessibleName("Alarm Tomorrow 7:00 AM");
+  await expect(header).toHaveAccessibleName("Next alarm 7:00 AM Tomorrow · Weekdays");
   await header.click();
   await expect(card.getByText("7:00 AM", { exact: true })).toBeVisible();
   await expect(card.getByText("Scheduled Mon 7:00 AM", { exact: true })).toBeVisible();
@@ -148,7 +149,7 @@ test("scheduled time keeps the app weekday in a different browser timezone", asy
 
 test("no alarm scheduled keeps controls enabled", async ({ page }) => {
   const card = await open(page, { ...normal, next: "unknown", next_time: "unknown", source: "unknown", next_enabled: "off" }, "ok", null);
-  await expect(card.getByRole("button", { expanded: false })).toHaveAccessibleName("Alarm No alarm scheduled");
+  await expect(card.getByRole("button", { expanded: false })).toHaveAccessibleName("Next alarm Off Nothing scheduled");
   await card.getByRole("button", { expanded: false }).click();
   await expect(card.getByText("No alarm scheduled", { exact: true })).toBeVisible();
   await expect(card).not.toContainText(/unknown|disabled/);
@@ -190,7 +191,7 @@ test("normal on a phone, keyboard shortcuts and override window", async ({ page 
   await expect(card.getByRole("button", { name: "Clear" })).toBeEnabled();
   expect(posts).toBe(1);
   await card.getByRole("button", { expanded: true }).click();
-  await expect(card.getByRole("button", { expanded: false })).toHaveAccessibleName("Alarm Tomorrow 11:58 AM · one-time");
+  await expect(card.getByRole("button", { expanded: false })).toHaveAccessibleName("Next alarm 11:58 AM Tomorrow · One-time");
 });
 
 test("skip and failed write show the confirmed state only", async ({ page }) => {
@@ -211,7 +212,7 @@ test("skip and failed write show the confirmed state only", async ({ page }) => 
   await expect(card.getByLabel("Weekend enabled")).toBeDisabled();
   await card.getByRole("button", { expanded: true }).click();
   const failed = card.getByRole("button", { expanded: false });
-  await expect(failed).toHaveAccessibleName("Alarm Couldn’t confirm the change with Home Assistant.");
+  await expect(failed).toHaveAccessibleName("Next alarm — Not confirmed");
   await failed.click();
   await card.getByRole("button", { name: "Retry" }).click();
   await expect(skip).toBeEnabled();
@@ -220,7 +221,7 @@ test("skip and failed write show the confirmed state only", async ({ page }) => 
 test("unreachable disables alarm controls", async ({ page }) => {
   const card = await open(page, normal, "unavailable");
   const toggle = card.getByRole("button", { expanded: false });
-  await expect(toggle).toHaveAccessibleName("Alarm Home Assistant unavailable.");
+  await expect(toggle).toHaveAccessibleName("Next alarm — Unavailable");
   await toggle.click();
   await expect(card.getByRole("button", { name: "Retry" })).toBeEnabled();
   await expect(card.getByText("Home Assistant unavailable.")).toBeVisible();
@@ -231,8 +232,36 @@ test("unreachable disables alarm controls", async ({ page }) => {
 test("unconfigured leaves Today usable", async ({ page }) => {
   const card = await open(page, normal, "unconfigured");
   const header = card.getByRole("button", { expanded: false });
-  await expect(header).toHaveAccessibleName("Alarm Not configured.");
+  await expect(header).toHaveAccessibleName("Next alarm — Not set up");
   await header.click();
   await expect(card.getByRole("switch", { name: "Awake for the day" })).toBeDisabled();
   await expect(page.getByLabel("New task")).toBeEnabled();
+});
+
+test("the tile switch turns the next alarm's schedule off and on, and clears a one-time alarm", async ({ page }) => {
+  const card = await open(page);
+  const toggle = card.getByRole("switch", { name: "Weekday alarm" });
+  await expect(toggle).toBeChecked();
+  const writes: [string, unknown][] = [];
+  await page.route("**/api/alarm/weekday/enabled", async route => {
+    const body = route.request().postDataJSON();
+    writes.push(["weekday", body]);
+    await route.fulfill({ json: { status: "ok", next_day: "tomorrow", states: { ...normal, weekday_enabled: body.enabled ? "on" : "off" } } });
+  });
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await toggle.press("Space");
+  await expect(toggle).toBeChecked();
+  expect(writes).toEqual([["weekday", { enabled: false }], ["weekday", { enabled: true }]]);
+});
+
+test("a one-time alarm's switch clears the override", async ({ page }) => {
+  const card = await open(page, { ...normal, source: "override", override: "2026-12-08 05:15:00", next_time: "05:15" });
+  const toggle = card.getByRole("switch", { name: "One-time alarm" });
+  await expect(toggle).toBeChecked();
+  const cleared = page.waitForRequest(req => req.url().endsWith("/api/alarm/override/clear") && req.method() === "POST");
+  await page.route("**/api/alarm/override/clear", route => route.fulfill({ json: { status: "ok", next_day: "tomorrow", states: normal } }));
+  await toggle.click();
+  expect((await cleared).postDataJSON()).toEqual({});
+  await expect(card.getByRole("switch", { name: "Weekday alarm" })).toBeChecked();
 });

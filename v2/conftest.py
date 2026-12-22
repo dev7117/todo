@@ -25,7 +25,7 @@ def offline_github(monkeypatch):
         monkeypatch.delenv(f"TODO_V2_GITHUB_{name}", raising=False)
 
     monkeypatch.delenv("TODO_V2_BRIEFING_URL", raising=False)
-    for key in ("TODO_V2_HA_URL", "TODO_V2_HA_TOKEN"):
+    for key in ("TODO_V2_HA_URL", "TODO_V2_HA_TOKEN", "TODO_DECISION_WEBHOOK_URL", "TODO_DECISION_WEBHOOK_TOKEN"):
         monkeypatch.delenv(key, raising=False)
     attempts = []
 

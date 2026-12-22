@@ -2,9 +2,12 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 
 export type ThemeMode = "light" | "dark" | "system";
 
-export const DEFAULT_ACCENT = "#4f6ef7";
+export const DEFAULT_ACCENT = "#b4d6a9";
 
 export const ACCENT_PRESETS = [
+  { name: "Sage", value: "#b4d6a9" },
+  { name: "Periwinkle", value: "#aebeff" },
+  { name: "Champagne", value: "#e6cc9e" },
   { name: "Blue", value: "#4f6ef7" },
   { name: "Violet", value: "#7c5cf5" },
   { name: "Green", value: "#16a36a" },
@@ -25,7 +28,7 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
-  mode: "system",
+  mode: "dark",
   accent: DEFAULT_ACCENT,
   resolvedDark: false,
   setMode: () => {},
@@ -68,7 +71,8 @@ function resolveDark(mode: ThemeMode) {
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>(() => {
     const stored = localStorage.getItem(MODE_KEY);
-    return stored === "light" || stored === "dark" || stored === "system" ? stored : "system";
+    // Obsidian is a dark design; light and system remain one click away.
+    return stored === "light" || stored === "dark" || stored === "system" ? stored : "dark";
   });
   const [accent, setAccentState] = useState<string>(
     () => localStorage.getItem(ACCENT_KEY) ?? DEFAULT_ACCENT

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { AlarmClock, ChevronDown } from "lucide-react";
 
 type Day = "weekday" | "weekend";
@@ -47,11 +47,30 @@ function summary(alarm: Snapshot, timeZone?: string) {
   return `${day} ${clockLabel(alarm.states.next_time)}${suffix}`;
 }
 
+// Short status for the tile; the details panel carries the full sentence.
+const tileStatus = { loading: "Loading…", unconfigured: "Not set up", unavailable: "Unavailable", write_failed: "Not confirmed" };
+const repeatLabels: Record<string, string> = { weekday: "Weekdays", weekend: "Weekends", override: "One-time" };
+
+/** The glance tile: a big clock, then when and how often. */
+function tileDisplay(alarm: Snapshot, timeZone?: string): { value: ReactNode; meta: string } {
+  if (alarm.status !== "ok") return { value: "—", meta: tileStatus[alarm.status] };
+  const { next, next_time, source } = alarm.states;
+  if (next === "unknown") return { value: "Off", meta: "Nothing scheduled" };
+  const clock = clockLabel(next_time);
+  const value = <>{clock.slice(0, -3)}<small>{clock.slice(-3)}</small></>;
+  const repeat = repeatLabels[source] ?? source;
+  if (alarm.next_day === "other") {
+    const day = timeZone ? new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone }).format(new Date(next)) : "later";
+    return { value, meta: `No alarm tomorrow · next ${day} · ${repeat}` };
+  }
+  return { value, meta: `${alarm.next_day === "today" ? "Today" : "Tomorrow"} · ${repeat}` };
+}
+
 function formTime(form: HTMLFormElement) {
   return String(new FormData(form).get("time")).slice(0, 5) + ":00";
 }
 
-export default function AlarmCard({ timeZone }: { timeZone?: string }) {
+export default function AlarmCard({ timeZone, className = "" }: { timeZone?: string; className?: string }) {
   const [alarm, setAlarm] = useState<Snapshot>({ status: "loading" });
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -103,24 +122,32 @@ export default function AlarmCard({ timeZone }: { timeZone?: string }) {
   const override = states && states.override !== cleared ? states.override : undefined;
   const done = states?.done_today === "on";
   const awake = alarm.states?.awake_today === "on";
-  return <section aria-labelledby="alarm-title" className="well min-w-0">
-    <h2 aria-labelledby="alarm-title" className="text-lg font-semibold">
+  const display = tileDisplay(alarm, timeZone);
+  const day = states?.source === "weekday" || states?.source === "weekend" ? states.source : null;
+  const scheduleOn = states && states.next !== "unknown" && (day ? states[`${day}_enabled`] === "on" : states.source === "override");
+  const toggleable = !!states && states.next !== "unknown" && (!!day || states.source === "override");
+  return <section aria-labelledby="alarm-title" data-expanded={expanded || undefined} className={`tile tile-gold glance-alarm ${className}`}>
+    <h2 aria-labelledby="alarm-title">
       <button type="button" aria-expanded={expanded} aria-controls="alarm-details"
-        onClick={() => setExpanded(open => !open)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left">
-        <AlarmClock size={18} className="shrink-0" aria-hidden /><span id="alarm-title">Alarm</span>
-        <span className="min-w-0 flex-1 text-xs font-normal text-muted sm:text-sm">{!expanded && summary(alarm, timeZone)}</span>
-        {!expanded && states && awake && <span className="tag tag-success shrink-0">Awake</span>}
-        {expanded && done && <span className="tag">Done for today</span>}
-        <ChevronDown size={16} aria-hidden className={expanded ? "shrink-0 rotate-180" : "shrink-0"} />
+        onClick={() => setExpanded(open => !open)} className="-m-1 flex w-[calc(100%+0.5rem)] min-w-0 flex-col items-start rounded-xl p-1 text-left">
+        <span className="tile-cap w-full">
+          <AlarmClock size={18} className="shrink-0" aria-hidden /><span id="alarm-title" className="whitespace-nowrap">Next alarm</span>
+          {states && awake && <span className="tag tag-success shrink-0">Awake</span>}
+          <ChevronDown size={14} aria-hidden className={`shrink-0 opacity-70 max-sm:hidden ${expanded ? "rotate-180" : ""}`} />
+        </span>
+        <span className={`tile-value tabular pr-12 ${toggleable && !scheduleOn ? "opacity-50" : ""}`}>{display.value}</span>
+        <span className="tile-meta block max-w-full truncate">{display.meta}</span>
       </button>
     </h2>
-    <div id="alarm-details" hidden={!expanded} className="px-4 pb-4">
+    {toggleable && <button type="button" role="switch" aria-checked={!!scheduleOn} disabled={busy}
+      aria-label={day ? `${day === "weekday" ? "Weekday" : "Weekend"} alarm` : "One-time alarm"}
+      className="switch absolute right-4 top-[46px] sm:right-5 sm:top-[50px]"
+      onClick={() => void request(day ? `/${day}/enabled` : "/override/clear", day ? { enabled: !scheduleOn } : {})} />}
+    <div id="alarm-details" hidden={!expanded} className="mt-3 border-t border-edge pt-1">
       {states ? <div className="my-3">
         {states.next === "unknown" ? <p className="font-semibold">No alarm scheduled</p> : <>
-          <div className="flex flex-wrap items-baseline gap-x-2">
-            <span className="text-2xl font-semibold tabular">{clockLabel(states.next_time)}</span>
-            <span className="text-sm text-muted">{states.source} · {states.next_enabled === "on" ? "enabled" : "disabled"}</span>
-          </div>
+          <p className="flex flex-wrap items-center gap-2 text-sm text-muted">{states.source} · {states.next_enabled === "on" ? "enabled" : "disabled"}
+            {done && <span className="tag">Done for today</span>}</p>
           <p className="text-xs text-muted">Scheduled <time dateTime={states.next}>{scheduledLabel(states, timeZone)}</time></p>
         </>}
       </div> : <p className="my-2 text-sm text-muted" role="status">

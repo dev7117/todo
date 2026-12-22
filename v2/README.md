@@ -60,7 +60,13 @@ exposing its path. The importer has its own explicit `--from` argument.
 
 ## Design
 
-`frontend/src/index.css` is v1's stylesheet copied verbatim, and `frontend/src/theme.tsx` is v1's theme (the six Underground accent presets, ink by luminance, light/dark/system via `.dark` on `<html>`). Restyle both apps together or not at all.
+v2 uses the **Obsidian Command Deck** look: a near-black canvas, charcoal cards
+with hairline borders, white active pills in the header, and three muted signal
+colors (periwinkle for meetings, sage for tasks and primary actions, champagne
+for alarms and decisions). `frontend/src/index.css` began as v1's stylesheet;
+its dark tokens and the Obsidian components at the end of the file are v2's own.
+`frontend/src/theme.tsx` keeps light/dark/system and the accent presets (Sage is
+the default accent), now under one Appearance menu. Dark is the default mode.
 
 ## Tasks (core tracker stack PR 1)
 
@@ -298,26 +304,37 @@ coverage remains in place; no new dependencies are required.
 
 The app opens on **Today** at `/today`. The task board is under **Tasks** at `/tasks`.
 The keyboard layer shipped in #43 (issue #19). Open **Shortcuts** in the header
-or choose **Show keyboard shortcuts** in the command palette to see the available keys. Decisions awaiting your
-response appear above the editable Today list when there are any. Briefing
-shows alerts first, then topic stories, beside the list on wide screens and
-below it on narrow screens. Saved indicators reflect the edition as
-received; read items are hidden. Old `/morning` links redirect to `/today`. The Morning navigation
-item has been removed.
+or choose **Show keyboard shortcuts** in the command palette to see the available keys.
+Old `/morning` links redirect to `/today`.
+
+Today reads top to bottom:
+
+1. A compact greeting with the date and a large clock in `TODO_V2_TZ`.
+2. A glance strip: **Next meeting** (with a relative "In 20 min" chip),
+   **Today’s tasks** (open count, done today and a progress ring) and
+   **Next alarm** (time, repeat, and a switch for that schedule).
+3. **Tasks**, always the first section and always the full content width, with
+   quick add, filters and the editable Today list.
+4. **Waiting on your yes** decision cards and **Meetings**, side by side on wide
+   screens and stacked on phones.
+
+The header carries Today, Tasks, Calendar (`/calendar`, the meeting timeline),
+Decisions (`/decisions`, every decision with its answer), Projects, Ideas and
+Agents, plus search (`/`), **Add task** (the same action as `c`), Shortcuts and
+Appearance.
+
+Today no longer shows Briefing news (alerts, topics and stories). Todo is
+tasks, decisions, meetings and alarms.
 
 At v2 cutover, the optional server setting
 `TODO_V2_BRIEFING_URL=https://briefing.example.invalid` supplies the Briefing
-origin. Leave it unset on preview. When unset, Todo makes no outbound
-Briefing request. Today shows the list and a quiet configuration note. The browser requests Todo's
-`GET /api/briefing/morning`. The server reads the same fixed path from Briefing
-with a three-second timeout and redirects disabled. A valid
-`briefing-morning/1` response replaces the in-memory snapshot. A failed read
-returns the last good copy with its fetch time and age in seconds when available.
-Restarting Todo clears the cache. The page compares the edition's calendar date
-with today in America/Detroit independently of when the snapshot was fetched.
-Each topic's `truncated` flag means more than six stories were available in that
-topic. The separate, optional `topics_truncated` flag means additional topics
-were omitted after the first eight. An absent flag means false.
+origin that the decisions feed comes from. Leave it unset on preview. When
+unset, Todo makes no outbound Briefing request. The server reads Briefing's
+`/api/briefing/morning` with a three-second timeout and redirects disabled. A
+valid `briefing-morning/1` response replaces the in-memory snapshot. A failed
+read keeps the last good copy with its fetch time and age in seconds. Restarting
+Todo clears the cache. `GET /api/briefing/morning` still returns the whole
+snapshot for existing API consumers.
 
 The Alarm card on Today reads the next wake alarm and helper states directly from
 Home Assistant through the Todo server. Set both `TODO_V2_HA_URL` (the HA origin)
@@ -331,6 +348,10 @@ Todo converts the next alarm instant into `TODO_V2_TZ` before assigning
 4 AM, the coming morning also reads as `today`. The override target otherwise
 reads as `tomorrow`, later days as `other`, and an unscheduled alarm returns null.
 The card pairs the local weekday with the clock from the next-time sensor.
+The **Next alarm** tile shows that clock with "Today" or "Tomorrow" and its
+repeat (Weekdays, Weekends or One-time). Its switch turns the next alarm's
+weekday or weekend schedule off and on; for a one-time alarm it clears the
+override. Open the tile for the full controls.
 
 ## Production stack and cutover verification
 
@@ -374,26 +395,49 @@ clear. Both tools accept JSON null or `""` to clear attribution. Omitting a fiel
 on `update_task` preserves its value. Both tools use the existing bearer credential.
 Attribution is self-reported.
 
-### Briefing controls
+## Decisions: "Waiting on your yes"
 
-Today hides items already marked read. The X marks one alert or story read;
-Mark all read applies to the currently visible items in that section. Both hide
-items immediately and restore failed writes with a result message. Decisions
-have no dismissal controls. An optional edition `read_count` displays N hidden.
+`GET /api/decisions` returns the decisions block of the cached Briefing
+snapshot: `{status, feed, items, truncated, webhook_configured}`. Each item keeps
+`id`, `key`, `title`, `link`, `waiting_since` and `days_waiting`, and adds the
+optional visual fields a decision may carry upstream: `agent`, `project`,
+`pr_number` (from `pr` or the PR URL), `pr_url`, `before_image_url`,
+`after_image_url` and `images` (strings or `{url, label}`, at most four).
+Anything that is not an absolute http(s) URL becomes null or is dropped, and odd
+shapes never invalidate the edition. `answer` is the latest recorded answer or
+null.
 
-The browser writes only to Todo: `PATCH /api/briefing/digests/{id}/state` accepts
-only a strict `{"read": true}` body. `POST /api/briefing/read-section` accepts
-`{section, ids}` with unique safe IDs, at most 10 for `alerts` or 6 for a topic.
-It returns `succeeded` and `failed` ID lists. Todo sends fixed-path per-ID PATCHes
-with only read true, no redirects and the same three-second timeout as reads.
-Successful writes update the fallback snapshot. No database state is added.
+Cards show the agent, project and PR, how long the decision has waited, the
+before/after screenshots (click or press Enter to zoom; Escape or a click
+closes), and "Approval wakes <agent> to merge #N" when known. Without images,
+or when every image fails to load, a card shows its details instead.
 
-Alerts and topics start expanded. Collapse controls expose their state; drag
-handles also accept Up/Down arrow keys and announce the new position. Focus
-stays on the moved handle, or returns to the section control after dismissal.
-Order and collapsed topic keys persist in browser storage. New sections follow
-saved sections in feed order; unavailable storage leaves controls usable for
-the current visit.
+`POST /api/decisions/{id}/action` takes `{"action": "move_forward" |
+"request_changes" | "drop", "note"?: string}` (note trimmed, at most 500
+characters; anything else is 422). The decision must be in the cached feed
+(404 otherwise). Each answer is appended to `decision_actions` (migration 0012)
+and the newest one is the card's state, so it survives a reload. Answered cards
+stay visible and marked, after the waiting ones; a failed delivery keeps the
+card waiting so it can be retried. The header's Decisions count is the number
+still waiting.
+
+Optional server settings:
+
+- `TODO_DECISION_WEBHOOK_URL`: where answers are POSTed. Unset means answers are
+  recorded locally only ("Recorded locally; decision webhook not configured.").
+- `TODO_DECISION_WEBHOOK_TOKEN`: sent as `Authorization: Bearer <token>` when set.
+  Never put either value in source, images or client config.
+
+The webhook receives
+`{"event": "todo.decision_action", "action", "decision_id", "title", "agent",
+"pr_url", "note", "timestamp"}` with a five-second timeout, no proxies and no
+redirects. Any 2xx is `delivered`; anything else, including a malformed URL
+setting, is `failed` and returns HTTP 502 with the same JSON body. Neither the
+URL nor the token is logged or returned.
+
+The Briefing read-state endpoints (`PATCH /api/briefing/digests/{id}/state` and
+`POST /api/briefing/read-section`) remain for API consumers; Today no longer
+uses them.
 
 ## Native meetings
 
@@ -440,6 +484,9 @@ On Today, the Meetings card reads `GET /api/bar` for its read-only `tz`
 continues to be the local calendar date. The card queries eight local days
 starting at 4 AM on `day`. Its collapsed summary always uses that window, independently of the viewed day. When timed
 meetings overlap now, the summary shows the earliest start, then lowest ID.
+Collapsed, the card lists today's meetings (time, color bar, title; finished ones
+dimmed); expanded, it shows the timeline with day navigation and Hide. The Next
+meeting tile reads the same window. `/calendar` opens the card expanded.
 
 
 ### Meeting navigation and visibility
